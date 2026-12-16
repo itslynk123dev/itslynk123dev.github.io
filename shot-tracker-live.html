@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shot Tracker Live</title>
+<meta name="claude:search" content="A phone camera app for basketball shooting practice. You point the camera at the hoop, mark the rim, ball and your shirt on a setup photo, then record: it tracks every shot live, calls makes and misses with a scoreboard, and produces a video with the arcs and calls drawn in, plus a shot log. Looks like a dark sports analytics scoreboard. Similar to a shot chart or basketball shooting tracker.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4f1ec;--panel:#fff;--ink:#1c1b19;--mute:#6b675f;--line:#d9d4ca;--make:#1f8a4c;--miss:#c0392b;--acc:#e8590c;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15161a;--panel:#1e2025;--ink:#ece9e2;--mute:#9a968c;--line:#33363d;--make:#3ddc84;--miss:#ff6b5b;--acc:#ff8a3d;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#15161a;--panel:#1e2025;--ink:#ece9e2;--mute:#9a968c;--line:#33363d;--make:#3ddc84;--miss:#ff6b5b;--acc:#ff8a3d;color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Barlow",system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:20px 16px 40px}
+h1{font:700 28px/1.1 "Barlow Condensed","Arial Narrow",sans-serif;margin:0 0 4px;letter-spacing:.01em}
+p.sub{margin:0 0 16px;color:var(--mute)}
+.stage{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+canvas{display:block;width:auto;height:auto;max-width:100%;max-height:78vh;margin:0 auto;border-radius:6px;background:#000;cursor:crosshair}
+.hint{margin:10px 0;padding:8px 12px;border-left:4px solid var(--acc);background:var(--bg);font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+button,select,label.file{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.go{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,select:focus-visible,label.file:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+.score{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0}
+@media (max-width:560px){.score{grid-template-columns:repeat(2,1fr)}}
+li button small{color:var(--mute);font-size:14px;margin-left:8px}
+.score div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+.score b{display:block;font:700 40px/1 "Barlow Condensed","Arial Narrow",sans-serif}
+.score span{color:var(--mute);font-size:14px}
+#mk b{color:var(--make)}#ms b{color:var(--miss)}
+ol{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+li button{width:100%;text-align:left;display:flex;justify-content:space-between}
+li.make button{border-left:5px solid var(--make)}li.miss button{border-left:5px solid var(--miss)}
+.tip{color:var(--mute);font-size:14px;margin-top:14px}
+input[type=range]{flex:1;min-width:140px;accent-color:var(--acc)}
+#tm{color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums;min-width:110px;text-align:right}
+label.chk{font-size:14px;color:var(--mute);display:flex;gap:6px;align-items:center}
+button.mk{font-size:14px;padding:6px 11px}
+button.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+button.stop{border-color:var(--miss);color:var(--miss);font-weight:700}
+[hidden]{display:none!important}
+h2{font:700 22px/1.1 "Barlow Condensed","Arial Narrow",sans-serif;margin:18px 0 8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:28px 20px}
+.upl{text-align:center}.upl p{max-width:560px;margin:14px auto 0}.ctr{justify-content:center;margin-top:12px}
+button.big{font-size:19px;padding:13px 26px;min-height:48px}
+button.stop.big{background:var(--miss);color:#fff}
+.stage{position:relative}
+.over{position:absolute;left:0;right:0;bottom:24px;display:flex;justify-content:center;pointer-events:none}.over button{pointer-events:auto;box-shadow:0 2px 12px rgba(0,0,0,.4)}
+a.btn{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);text-decoration:none}
+#out{display:block;width:100%;max-height:72vh;background:#000;border-radius:8px}
+.sum{font-size:18px;font-weight:600;margin:0 0 4px}
+body.rec main{padding-top:6px}body.rec h1,body.rec .sub{display:none}body.rec canvas{max-height:92vh}
+</style>
+</head>
+<body>
+<main>
+<h1>Shot Tracker Live</h1>
+<p class="sub" id="subLine">Point your phone at the hoop, record your session, and get a video with every make, miss and arc drawn in.</p>
+
+<section id="scrStart" class="card upl">
+<button class="go big" id="camB">Start camera</button>
+<label class="chk ctr"><input type="checkbox" id="sndC" checked> Record sound</label>
+<p>Set your phone on something steady, sideways (landscape), with the whole rim and the spot you shoot from in view. Lock the screen rotation so the picture doesn't flip mid-session.</p>
+<p class="tip" id="camErr"></p>
+</section>
+
+<section id="scrWork" hidden>
+<div id="resTop" hidden>
+<p class="sum" id="sum"></p>
+<div class="score">
+<div id="mk"><b>0</b><span>Makes</span></div>
+<div id="ms"><b>0</b><span>Misses</span></div>
+<div><b id="pct">–</b><span>Shooting %</span></div>
+<div><b id="arcAvg">–</b><span>Avg arc (release angle)</span></div>
+</div>
+<video id="out" controls playsinline></video>
+<div class="row"><button class="go" id="saveB">Save video</button><a id="dlA" class="btn" href="#">Download file</a><span class="tip" id="outInfo"></span></div>
+</div>
+<div class="stage" id="stage">
+<canvas id="cv" width="960" height="540" aria-label="Live camera with shot tracking"></canvas>
+<div class="over" id="recOver" hidden><button class="stop big" id="stopB">Stop recording</button></div>
+<div class="hint" id="hint">Starting the camera…</div>
+<div id="setupBox">
+<div class="row">
+<button id="snapB">Take setup photo</button>
+<button id="snap10B">Setup photo in 10 s</button>
+<button id="liveB" disabled>Back to live view</button>
+<button id="flipB">Switch camera</button>
+</div>
+<div class="row">
+<button id="mRim" class="mk" disabled>Re-mark rim</button>
+<button id="mBall" class="mk" disabled>Re-mark ball</button>
+<button id="mBody" class="mk" disabled>Re-mark shirt</button>
+<label class="chk"><input type="checkbox" id="boxC"> Show the shirt tracker in the video</label>
+</div>
+<div class="row"><button class="go big" id="recB" disabled>Start recording</button></div>
+</div>
+</div>
+<div id="resBot" hidden>
+<h2>Shots</h2>
+<p class="tip" id="logTip">Tap a shot to jump to it in the video.</p>
+<ol id="log"></ol>
+<div class="row"><button id="againB">Record again (same setup)</button><button id="newB">New setup</button></div>
+</div>
+<p class="tip" id="setupTip">How setup works: take a setup photo with you standing where you shoot, holding the ball (use the 10-second timer if you're filming yourself). Then on the photo tap the left and right edges of the rim, the ball, and your shirt. Once your shirt is marked, the ball only counts as a shot from the moment it leaves your hands going up; if you skip the shirt, any moving ball is tracked. Things that never move, like a door or a shadow the same color as your shirt, are learned as scenery, so the tracker won't stick to them. The dashed box under the rim is the net detector: once the ball comes down onto the rim line, it has 0.5 seconds to show up in that box, or the shot counts as a miss. The arc (release angle, a common target is roughly 45–55°) needs the camera off to the side of the shot. Keep this page open and the screen on while recording; everything runs on your phone and nothing is uploaded.</p>
+</section>
+</main>
+<script>
+(function(){
+var cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+var video=document.createElement('video');video.muted=true;video.playsInline=true;
+var sc=document.createElement('canvas'),sctx=sc.getContext('2d',{willReadFrequently:true});
+var SW=320,SH=180;
+var hint=document.getElementById('hint'),mRimB=document.getElementById('mRim'),mBallB=document.getElementById('mBall'),mBodyB=document.getElementById('mBody');
+var $=function(id){return document.getElementById(id)},goB=$('recB'),setupB={},screen='start';
+function fmt(t){t=Math.max(0,Math.round(t*10)/10);var m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(1)}
+function fmt0(t){t=Math.max(0,Math.floor(t));return Math.floor(t/60)+':'+('0'+t%60).slice(-2)}
+function show(sc){screen=sc;document.body.classList.toggle('rec',sc==='rec');
+ $('scrStart').hidden=sc!=='start';$('scrWork').hidden=sc==='start';
+ $('setupBox').hidden=$('setupTip').hidden=sc!=='setup';$('stage').hidden=sc==='results';$('recOver').hidden=sc!=='rec';
+ $('resTop').hidden=$('resBot').hidden=sc!=='results';$('hint').hidden=sc!=='setup';cv.style.cursor=sc==='setup'&&stillOn?'crosshair':'default'}
+var flow=false,mode='none',rimPts=[],rim=null,col=null,running=false;
+var curPre=[],frameDur=1/30,frameT=0,lastMT=null,drops={last:null},lastStatus='',person=null,bodyZone=null,lut=null,bufs=null,lastStepT=-1,stat=null,tracks=[],curId=null,nextId=1,prevD=null,netM=0,netBase=0.02,pend=null,trail=[],last=null,lost=99,peakT=-9,lastShotT=-9,shots=[],makes=0,misses=0;
+
+function setMarkBtns(dis){mRimB.disabled=mBallB.disabled=mBodyB.disabled=dis;showMode()}
+function canGo(){goB.disabled=running||!rim||!col||!camOn}
+// highlights the button for the step you're on
+function showMode(){mRimB.classList.toggle('on',mode==='rim'&&!flow);mBallB.classList.toggle('on',mode==='ball'&&!flow);mBodyB.classList.toggle('on',mode==='body'&&!flow)}
+function setHint(t){hint.textContent=t}
+function reset(){curPre=[];lastStepT=-1;tracks=[];curId=null;pend=null;netBase=0.02;trail=[];last=null;lost=99;peakT=-9;lastShotT=-9;shots=[];makes=0;misses=0;render()}
+function sizeTo(){var w=video.videoWidth,h=video.videoHeight,k=Math.min(1,1280/Math.max(w,h)),a=Math.min(1,Math.sqrt(480*270/(w*h)));cv.width=Math.round(w*k);cv.height=Math.round(h*k);SW=Math.round(w*a);SH=Math.round(h*a);frameDur=1/30;sc.width=SW;sc.height=SH;stillC.width=cv.width;stillC.height=cv.height;stat=null;prevD=null;scn=null}
+
+// ===== Camera =====
+var stream=null,camOn=false,facing='environment',stillC=document.createElement('canvas'),stillOn=false,snapAt=0,wake=null,dims='';
+async function startCam(){
+ var err=$('camErr');err.textContent='';
+ if(!window.isSecureContext||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+  err.textContent='This page can’t use the camera here. Phones only allow the camera on pages opened from an https:// address, not from a file in your downloads. Host this file (for example on GitHub Pages or Netlify) and open that link on your phone.';show('start');return}
+ stopCam();
+ var v={facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}},snd=$('sndC').checked;
+ try{stream=await navigator.mediaDevices.getUserMedia({video:v,audio:snd})}
+ catch(e){
+  if(snd&&e&&e.name!=='NotAllowedError'){try{stream=await navigator.mediaDevices.getUserMedia({video:v,audio:false})}catch(e2){e=e2;stream=null}}
+  else stream=null;
+  if(!stream&&snd&&e&&e.name==='NotAllowedError'){try{stream=await navigator.mediaDevices.getUserMedia({video:v,audio:false})}catch(e3){stream=null}}
+  if(!stream){err.textContent=e&&e.name==='NotAllowedError'?'Camera access was blocked. Allow the camera for this site in your browser settings, then tap Start camera again.':'Couldn’t start the camera ('+(e&&e.name||'unknown error')+').';show('start');return}}
+ video.srcObject=stream;video.muted=true;video.playsInline=true;video.setAttribute('playsinline','');
+ await new Promise(function(r){if(video.readyState>=1)r();else video.onloadedmetadata=r});
+ try{await video.play()}catch(e){}
+ camOn=true;keepAwake();
+ var d=video.videoWidth+'x'+video.videoHeight;
+ if(d!==dims){var had=dims!=='';dims=d;sizeTo();if(had&&(rim||col)){clearMarks();setHint('The camera picture changed size, so please take a new setup photo.')}}
+ if(screen==='start'||screen==='results')show('setup');
+ if(!rim)setHint('Take a setup photo: stand where you shoot, holding the ball, with your shirt in view. Use the 10-second timer if you are filming yourself.');
+ canGo();schedule()}
+function stopCam(){camOn=false;if(stream)stream.getTracks().forEach(function(t){t.stop()});stream=null;releaseAwake()}
+function keepAwake(){try{if(navigator.wakeLock&&!wake)navigator.wakeLock.request('screen').then(function(w){wake=w;w.addEventListener('release',function(){wake=null})}).catch(function(){})}catch(e){}}
+function releaseAwake(){if(wake){wake.release().catch(function(){});wake=null}}
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&camOn)keepAwake()});
+video.addEventListener('resize',function(){   // phone rotated, or the camera changed resolution
+ if(!camOn||!video.videoWidth)return;var d=video.videoWidth+'x'+video.videoHeight;if(d===dims)return;dims=d;
+ if(running){sizeTo();person=null;bodyZone=null;return}   // keep recording; the shirt tracker can't survive a new picture size
+ sizeTo();clearMarks();setHint('The picture changed shape (did the phone rotate?). Take a new setup photo.')});
+function clearMarks(){rim=null;col=null;person=null;bodyZone=null;stillOn=false;$('liveB').disabled=true;mode='none';flow=false;rimPts=[];setMarkBtns(true);canGo()}
+function takeStill(){
+ snapAt=0;stillC.getContext('2d').drawImage(video,0,0,stillC.width,stillC.height);stillOn=true;$('liveB').disabled=false;show('setup');
+ flow=true;mode='rim';rimPts=[];rim=null;col=null;person=null;bodyZone=null;setMarkBtns(false);canGo();showMode();setHint('Step 1 of 3: '+RIM_HINT);draw()}
+$('camB').onclick=startCam;
+$('snapB').onclick=function(){if(camOn&&!running)takeStill()};
+$('snap10B').onclick=function(){if(!camOn||running)return;stillOn=false;snapAt=performance.now()+10000;setHint('Get into position with the ball. Taking the photo in 10 seconds…')};
+$('liveB').onclick=function(){stillOn=false;mode=rim&&col?'idle':'none';flow=false;show('setup');showMode();setHint(rim&&col?'Live view. Press Start recording when you’re ready.':'Take a setup photo to mark the rim and ball.');$('liveB').disabled=true};
+$('flipB').onclick=function(){if(running)return;facing=facing==='environment'?'user':'environment';startCam()};
+var RIM_HINT='tap the left edge of the rim, then the right edge.',BALL_HINT='tap the ball.',BODY_HINT='tap your shirt. The ball is then tracked only once it leaves your hands.';
+function needStill(){if(stillOn)return true;setHint('Take a setup photo first, then mark on it.');return false}
+mRimB.onclick=function(){if(!needStill())return;flow=false;mode='rim';rimPts=[];canGo();showMode();setHint('Re-mark rim: '+RIM_HINT);draw()};
+mBallB.onclick=function(){if(!needStill())return;flow=false;mode='ball';rimPts=[];canGo();showMode();setHint('Re-mark ball: '+BALL_HINT);draw()};
+mBodyB.onclick=function(){if(!needStill())return;flow=false;mode='body';rimPts=[];canGo();showMode();setHint('Re-mark shirt: '+BODY_HINT);draw()};
+// after a single re-mark, go back to waiting, and say what's still missing
+function doneMark(what){mode='idle';flow=false;canGo();showMode();
+ setHint(what+' Ready'+(!rim?', but the rim still needs marking.':!col?', but the ball still needs marking.':'. Press Start recording.'+(person?'':' (No shirt marked: any moving ball will be tracked.)')))}
+
+cv.addEventListener('click',function(e){
+ if(!video.videoWidth||running||screen!=='setup'||!stillOn)return;
+ var r=cv.getBoundingClientRect(),nx=(e.clientX-r.left)/r.width,ny=(e.clientY-r.top)/r.height;
+ if(mode==='rim'){
+  rimPts.push({x:nx,y:ny});
+  if(rimPts.length===2){
+   var a=rimPts[0],b=rimPts[1];
+   rim={cx:(a.x+b.x)/2,y:(a.y+b.y)/2,hw:Math.max(Math.abs(a.x-b.x)/2,0.01)};
+   rimPts=[];
+   if(flow){mode='ball';showMode();setHint('Step 2 of 3: '+BALL_HINT)}else doneMark('Rim updated.');
+  } else setHint('Now click the right edge of the rim.');
+ } else if(mode==='ball'){
+  sctx.drawImage(stillC,0,0,SW,SH);
+  var px=Math.round(nx*SW),py=Math.round(ny*SH);
+  col=calibrate(px,py);canGo();
+  if(flow){mode='body';showMode();setHint('Step 3 of 3: '+BODY_HINT+' (Or press Start recording to skip; any moving ball will be tracked.)')}else doneMark('Ball updated.');
+ } else if(mode==='body'){
+  sctx.drawImage(stillC,0,0,SW,SH);
+  var me=markBody(Math.round(nx*SW),Math.round(ny*SH));
+  if(me){me.markT=-99;person=me;bodyZone=zoneOf(me.box);doneMark((flow?'':'Shirt updated. ')+'The blue box is your shirt and the dashed box is you: a ball inside it counts as in your hands.')}
+  else setHint("Couldn't pick out your shirt there. Click the middle of your shirt"+(flow?', or press Start recording to skip this.':', or take a new setup photo.'));
+ }
+ draw();
+});
+
+function hsv(r,g,b){var mx=Math.max(r,g,b),mn=Math.min(r,g,b),df=mx-mn,h=0;
+ if(df){if(mx===r)h=((g-b)/df)%6;else if(mx===g)h=(b-r)/df+2;else h=(r-g)/df+4;h*=60;if(h<0)h+=360}
+ return{h:h,s:mx?df/mx:0,v:mx/255}}
+
+// Locks the ball color from the saturated pixels around the click, ignoring seam lines, glare and shadow.
+function lockColor(px,py){
+ var x0=Math.max(0,px-5),y0=Math.max(0,py-5),w=Math.min(SW,px+6)-x0,h=Math.min(SH,py+6)-y0,d=sctx.getImageData(x0,y0,w,h).data,rs=[],gs=[],bs=[],i;
+ for(i=0;i<d.length;i+=4){var mx=Math.max(d[i],d[i+1],d[i+2]),mn=Math.min(d[i],d[i+1],d[i+2]);if(mx>76&&(mx-mn)/mx>0.35){rs.push(d[i]);gs.push(d[i+1]);bs.push(d[i+2])}}
+ if(rs.length<6){rs=[];gs=[];bs=[];for(i=0;i<d.length;i+=4){rs.push(d[i]);gs.push(d[i+1]);bs.push(d[i+2])}}
+ var med=function(a){a.sort(function(p,q){return p-q});return a[a.length>>1]};
+ return hsv(med(rs),med(gs),med(bs))}
+function matchPix(d,i,c){var r=d[i],g=d[i+1],b=d[i+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);if(!mx)return false;var df=mx-mn,s=df/mx,v=mx/255;if(s<0.25||Math.abs(s-c.s)>(c.ts||0.33)||Math.abs(v-c.v)>0.45)return false;var h=0;if(df){if(mx===r)h=((g-b)/df)%6;else if(mx===g)h=(b-r)/df+2;else h=(r-g)/df+4;h*=60;if(h<0)h+=360}var dh=Math.abs(h-c.h);if(dh>180)dh=360-dh;return dh<=(c.th||16)}
+// Flood-fills the clicked ball and reports its radius plus the hue/saturation of its pixels.
+function floodBall(px,py,c){
+ var d=sctx.getImageData(0,0,SW,SH).data,seed=-1,bd=99,x,y;
+ for(y=Math.max(0,py-5);y<=Math.min(SH-1,py+5);y++)for(x=Math.max(0,px-5);x<=Math.min(SW-1,px+5);x++)if(matchPix(d,(y*SW+x)*4,c)){var dd=Math.abs(x-px)+Math.abs(y-py);if(dd<bd){bd=dd;seed=y*SW+x}}
+ if(seed<0)return null;
+ var seen=new Uint8Array(SW*SH),st=[seed],n=0,sx=0,sy=0,sxx=0,syy=0,pix=[];seen[seed]=1;
+ while(st.length&&n<4000){var k=st.pop(),cx=k%SW,cy=(k/SW)|0;n++;sx+=cx;sy+=cy;sxx+=cx*cx;syy+=cy*cy;pix.push(hsv(d[k*4],d[k*4+1],d[k*4+2]));
+  for(var yy=Math.max(0,cy-3);yy<=Math.min(SH-1,cy+3);yy++)for(var xx=Math.max(0,cx-3);xx<=Math.min(SW-1,cx+3);xx++){var j=yy*SW+xx;if(!seen[j]&&matchPix(d,j*4,c)){seen[j]=1;st.push(j)}}}
+ if(n>=4000||n<8)return null;
+ var vx=sxx/n-(sx/n)*(sx/n),vy=syy/n-(sy/n)*(sy/n);
+ return{n:n,R:Math.min(40,Math.max(3,Math.sqrt(2*(vx+vy)))),pix:pix}}
+// Locks the ball: color from the click, then tolerances from how much the ball's own pixels vary,
+// so skin tones and other near-orange things (which are less saturated) stop matching.
+function calibrate(px,py){
+ var c=lockColor(px,py),a=floodBall(px,py,c);
+ if(a&&a.n>=20){
+  var ss=0,hh=0,i;
+  for(i=0;i<a.pix.length;i++){var o=a.pix[i],dh=((o.h-c.h+540)%360)-180;ss+=(o.s-c.s)*(o.s-c.s);hh+=dh*dh}
+  c.ts=Math.min(0.33,Math.max(0.16,2.5*Math.sqrt(ss/a.pix.length)+0.1));
+  c.th=Math.min(16,Math.max(8,2.5*Math.sqrt(hh/a.pix.length)+4));
+  var b=floodBall(px,py,c);
+  if(b&&b.n>=8)a=b;else{c.ts=undefined;c.th=undefined}
+ }
+ c.R=a?a.R:10;c.R0=c.R;buildLut(c);return c}
+// Every possible color is checked once up front, so each video frame is a table lookup instead of a color conversion per pixel.
+function buildLut(c){
+ var rgb=[0,0,0],r,g,b;lut=new Uint8Array(32768);
+ for(r=0;r<32;r++)for(g=0;g<32;g++)for(b=0;b<32;b++){rgb[0]=r*8+4;rgb[1]=g*8+4;rgb[2]=b*8+4;lut[(r<<10)|(g<<5)|b]=matchPix(rgb,0,c)?1:0}}
+// Release angle ("arc"): sideways speed is constant and up/down is a parabola, so fit both to the flight between
+// your hands and the rim. Then walk back through the earlier frames (including ones still inside your blue box) for
+// as long as they fit the same flight; the first one that doesn't is the ball still in your hands, so the release
+// is just after it. The angle is the ball's direction at that moment.
+// Needs a side-on camera: if the ball barely moves across the picture, the shot is coming at or away from the
+// camera and the angle can't be read off the video, so it's left blank.
+function fitFlight(use){
+ var t0=use[0].t,ts=use.map(function(q){return q.t-t0});
+ polyRms(ts,use.map(function(q){return q.x*SW}),1);var cx=polyRms.c;
+ polyRms(ts,use.map(function(q){return q.y*SH}),2);var cy=polyRms.c;
+ return cx&&cy?{t0:t0,cx:cx,cy:cy}:null}
+function shotArc(pre,pts,handY){
+ var all=(pre||[]).concat(pts||[]),hyp=rim.hw*SW/SH,cut=all.length,i,R=col.R0||col.R;
+ for(i=0;i<all.length;i++){var q=all[i];if(Math.abs(q.x-rim.cx)<rim.hw*1.6&&Math.abs(q.y-rim.y)<hyp*1.6){cut=i;break}}   // stop before the rim can deflect it
+ var fl=all.slice(0,cut);
+ if(fl.length<5)return null;
+ // start from the clean part of the flight (the half nearest the hoop), then walk back toward your hands
+ var s0=Math.min(fl.length-4,Math.floor(fl.length/2)),use=fl.slice(s0),f=fitFlight(use),tRel=null;
+ if(!f||f.cy[2]<=0||use[use.length-1].t-use[0].t<0.1)return null;      // must curve down like gravity
+ for(i=s0-1;i>=0;i--){var c=fl[i],dt=c.t-f.t0;
+  var ex=f.cx[0]+f.cx[1]*dt,ey=f.cy[0]+f.cy[1]*dt+f.cy[2]*dt*dt,tol=Math.max(1.5,0.35*R)*(1+2*Math.abs(dt));
+  if(Math.abs(c.x*SW-ex)<=tol&&Math.abs(c.y*SH-ey)<=tol){use.unshift(c);f=fitFlight(use);if(!f||f.cy[2]<=0)return null}
+  else{   // c is still in your hands: release is where the flight passes the ball's last spot in your hands
+   tRel=(c.t+use[0].t)/2-f.t0;
+   var A=f.cy[2],B=f.cy[1],C=f.cy[0]-c.y*SH,D=B*B-4*A*C;
+   if(D>=0){var r=(-B-Math.sqrt(D))/(2*A);if(r>=c.t-f.t0-1e-6&&r<=use[0].t-f.t0+1e-6&&B+2*A*r<0)tRel=r}
+   break}}
+ if(tRel==null){
+  tRel=0;
+  // the ball wasn't visible in your hands (a still ball isn't detected): trace the flight back to about hand height
+  if(handY!=null){var A2=f.cy[2],B2=f.cy[1],C2=f.cy[0]-handY*SH,D2=B2*B2-4*A2*C2;
+   if(D2>=0){var r2=(-B2-Math.sqrt(D2))/(2*A2);if(r2<=0&&r2>=-0.3&&B2+2*A2*r2<0)tRel=r2}}}
+ var startT=use[0].t,vy=f.cy[1]+2*f.cy[2]*tRel;                           // vertical speed at the moment of release
+ if(vy>=0)return{deg:null,startT:startT};                                  // wasn't going up: not a normal shot
+ var deg=Math.atan2(-vy,Math.abs(f.cx[1]))*180/Math.PI,span=Math.abs(f.cx[1])*(use[use.length-1].t-f.t0-tRel);
+ if(span<4*R||deg>80||deg<5)return{deg:null,startT:startT};               // not side-on enough to trust
+ return{deg:Math.round(deg),startT:startT}}
+// Does the ball (its whole circle, not just its center) meet the rim line between the last frame and this one?
+function rimTouch(lp,p){
+ var rx=(p.r||3)/SW,ry=(p.r||3)/SH,x0=rim.cx-rim.hw-rx,x1=rim.cx+rim.hw+rx;
+ if(p.x>=x0&&p.x<=x1&&Math.abs(p.y-rim.y)<=ry)return true;
+ if(lp&&(lp.y-rim.y)*(p.y-rim.y)<0){var f=(rim.y-lp.y)/(p.y-lp.y),xc=lp.x+(p.x-lp.x)*f;if(xc>=x0&&xc<=x1)return true}   // passed through it between frames
+ return false}
+// Is the ball's center inside the net detector (the dashed box under the rim)?
+function inNetBox(p){var hy=rim.hw*SW/SH;return Math.abs(p.x-rim.cx)<=rim.hw*0.9&&p.y>=rim.y+0.4*hy&&p.y<=rim.y+1.7*hy}
+// ...or did its path between the last frame and this one pass through the box? (a fast ball can skip over it)
+function netPath(lp,p){if(inNetBox(p))return true;if(!lp)return false;for(var k=1;k<10;k++){var f=k/10;if(inNetBox({x:lp.x+(p.x-lp.x)*f,y:lp.y+(p.y-lp.y)*f}))return true}return false}
+function resolve(t){
+ var q=pend;pend=null;if(!q)return;
+ var thr=netBase*2.5+0.03,netStrong=q.netPeak>thr*1.6,c=q.cross,ok=false;
+ if(c&&!q.reb){
+  if(c.frac<0.85)ok=q.below>=2||q.depth>=0.9||netStrong;   // went down through the hoop, then was seen under it or moved the net
+  else ok=q.below>=3&&netStrong;                           // grazed the rim edge but still dropped through
+ }else if(!c&&!q.reb&&!q.side&&netStrong&&q.lastDy!=null&&q.lastDy>-1.5&&q.lastDy<0.4&&Math.abs(q.lastDx)<0.85)ok=true; // ball lost in the net
+ if(q.forced!=null)ok=q.forced;   // the rim-touch rule decided it
+ var pts=trail.filter(function(p){return p.t>=q.t0-1.6});
+ var hb=person&&bodyZone?person.box:null,handY=hb?(hb.y0-0.8*(hb.y1-hb.y0))/SH:null;
+ var arc=shotArc(curPre,pts,handY);
+ // the drawn arc runs from the release (not the wind-up) to where the call was made
+ if(arc)pts=curPre.concat(pts).filter(function(q){return q.t>=arc.startT});
+ shots.push({t:q.t0,rt:t,make:ok,pts:pts,arc:arc?arc.deg:null});curPre=[];ok?makes++:misses++;lastShotT=t;
+ // Call made: stop following this ball (rebounds, bounces, the net) until a new release from your hands.
+ curId=null;trail=[];last=null;lost=99;peakT=-9;
+ render();
+}
+// Circle test: a ball is a filled disc with an empty ring around it, roughly the size picked at setup.
+// Tries a few radii (the ball looks bigger or smaller with distance) and keeps the best fit.
+function circleScore(mask,cx,cy,R){
+ var sc=[0.25,0.33,0.45,0.6,0.72,0.85,1,1.2,1.45],maxr=R*1.45*2+1,xs=Math.max(0,Math.floor(cx-maxr)),xe=Math.min(SW-1,Math.ceil(cx+maxr)),ys=Math.max(0,Math.floor(cy-maxr)),ye=Math.min(SH-1,Math.ceil(cy+maxr)),px=[],py=[],x,y,i,j,best={ok:false,score:-9,fill:0,r:R,el:9};
+ for(y=ys;y<=ye;y++)for(x=xs;x<=xe;x++)if(mask[y*SW+x]){px.push(x-cx);py.push(y-cy)}
+ for(i=0;i<sc.length;i++){
+  var r=R*sc[i];if(r<2)continue;
+  var ri=r*1.1,ra=r*1.15,rb=r*2,din=0,dan=0,sxx=0,syy=0,sxy=0;
+  for(j=0;j<px.length;j++){var d2=px[j]*px[j]+py[j]*py[j];
+   if(d2<=ri*ri){din++;sxx+=px[j]*px[j];syy+=py[j]*py[j];sxy+=px[j]*py[j]}
+   else if(d2>ra*ra&&d2<=rb*rb)dan++}
+  var fill=din/(Math.PI*ri*ri),ann=dan/(Math.PI*r*r),el=1;
+  if(din>5){sxx/=din;syy/=din;sxy/=din;var tr=sxx+syy,df=Math.sqrt(Math.max(0,(sxx-syy)*(sxx-syy)/4+sxy*sxy)),l1=tr/2+df,l2=Math.max(1e-6,tr/2-df);el=Math.sqrt(l1/l2)}
+  var s=fill-2*ann-(el>1.7?0.5:0);
+  if(s>best.score)best={ok:fill>=0.45&&s>=0.25&&el<=1.8,score:s,fill:fill,r:r,el:el}
+ }
+ return best}
+function polyRms(ts,vs,deg){
+ var m=deg+1,i,j,k,A=[],b=[],c=[],s,sse=0;
+ for(i=0;i<m;i++){A.push(new Array(m).fill(0));b.push(0);c.push(0)}
+ for(k=0;k<ts.length;k++){var pw=[1];for(i=1;i<2*m;i++)pw.push(pw[i-1]*ts[k]);
+  for(i=0;i<m;i++){for(j=0;j<m;j++)A[i][j]+=pw[i+j];b[i]+=pw[i]*vs[k]}}
+ for(i=0;i<m;i++){var pv=i;for(j=i+1;j<m;j++)if(Math.abs(A[j][i])>Math.abs(A[pv][i]))pv=j;
+  var ta=A[i];A[i]=A[pv];A[pv]=ta;var tb=b[i];b[i]=b[pv];b[pv]=tb;
+  if(Math.abs(A[i][i])<1e-12){polyRms.c=null;return 0}
+  for(j=i+1;j<m;j++){var f=A[j][i]/A[i][i];for(k=i;k<m;k++)A[j][k]-=f*A[i][k];b[j]-=f*b[i]}}
+ for(i=m-1;i>=0;i--){s=b[i];for(j=i+1;j<m;j++)s-=A[i][j]*c[j];c[i]=s/A[i][i]}
+ for(k=0;k<ts.length;k++){var v=0,tp=1;for(i=0;i<m;i++){v+=c[i]*tp;tp*=ts[k]}sse+=(v-vs[k])*(v-vs[k])}
+ polyRms.c2=m>2?c[2]:0;polyRms.c=c;
+ return Math.sqrt(sse/ts.length)}
+// A ball in flight follows a smooth arc: straight sideways, parabola up and down. Feet and arms swing back and forth, so they fail this.
+function arcFit(tr,t){
+ return arcWin(tr,t,0.6)||arcWin(tr,t,0.35)}   // a short window finds the flight sooner after a wind-up
+function arcWin(tr,t,win){
+ // only points after the ball left your hands: the wind-up in your hands isn't part of the arc
+ var pts=tr.path.filter(function(q){return t-q.t<=win&&q.t>=tr.relT}),n=pts.length;
+ if(n<6||pts[n-1].t-pts[0].t<Math.min(0.25,win*0.7))return false;
+ var t0=pts[0].t,ts=pts.map(function(q){return q.t-t0}),xs=pts.map(function(q){return q.x*SW}),ys=pts.map(function(q){return q.y*SH}),T=ts[n-1],k=SW/320;
+ // a ball in flight sweeps many ball-widths; a head bobbing, even jumping, stays within a few
+ if(Math.hypot(Math.max.apply(null,xs)-Math.min.apply(null,xs),Math.max.apply(null,ys)-Math.min.apply(null,ys))<6*tr.r)return false;
+ var rx=polyRms(ts,xs,1),ry=polyRms(ts,ys,2),c2=polyRms.c2;
+ if(Math.hypot(rx,ry)>=3*k||c2<=0)return false;                    // not a smooth arc, or it doesn't bend downward like gravity
+ var sig=Math.max(ry*Math.sqrt(n/Math.max(1,n-3)),0.5*k);
+ return c2*T*T>=Math.max(0.6*tr.r,53.6*sig/Math.sqrt(n))}            // the bend must be bigger than measurement noise, so a straight walk fails
+// "Is there motion within D pixels?" as two quick passes (rows, then columns) with running counts.
+function dil1(src,dst,w,h,D,hz){
+ var x,y,c,o;
+ if(hz){for(y=0;y<h;y++){o=y*w;c=0;for(x=0;x<D&&x<w;x++)c+=src[o+x];
+   for(x=0;x<w;x++){if(x+D<w)c+=src[o+x+D];if(x-D-1>=0)c-=src[o+x-D-1];dst[o+x]=c>0?1:0}}}
+ else{var col=new Int32Array(w);for(y=0;y<D&&y<h;y++){o=y*w;for(x=0;x<w;x++)col[x]+=src[o+x]}
+   for(y=0;y<h;y++){var add=y+D<h?(y+D)*w:-1,sub=y-D-1>=0?(y-D-1)*w:-1;o=y*w;
+    if(add>=0)for(x=0;x<w;x++)col[x]+=src[add+x];
+    if(sub>=0)for(x=0;x<w;x++)col[x]-=src[sub+x];
+    for(x=0;x<w;x++)dst[o+x]=col[x]>0?1:0}}}
+// ===== Body tracking =====
+// How it works: when you click your shirt, the tracker learns which colors are on your shirt AND which colors are
+// everywhere else in the picture. Each pixel then gets a score: how much more likely it is to be shirt than background.
+// (So a wall or floor that is roughly your shirt's color scores low, because it is "background" too.)
+// Every frame it slides a shirt-sized box around where you were a moment ago and keeps the spot with the most shirt
+// inside and the least around it. Anything that hasn't moved for a while (see Scenery memory) doesn't count as shirt. It only looks nearby, so it can't jump across the screen; if it loses you,
+// it stays put and widens the search slowly until it finds a strong match again.
+var bodyMap=null,bodyII=null;
+function binOf(d,i){return((d[i]>>5)<<6)|((d[i+1]>>5)<<3)|(d[i+2]>>5)}      // 8x8x8 color bins
+// Region-grows from the click over pixels close to the clicked color (sum of RGB differences <= T); returns the pixels too.
+function growColor(d,px,py,c,T,lim){
+ var N=SW*SH,seen=new Uint8Array(N),st=new Int32Array(N),sp=0,n=0,x0=SW,y0=SH,x1=0,y1=0,k=py*SW+px,x,y,j;
+ var near=function(i){return Math.abs(d[i]-c[0])+Math.abs(d[i+1]-c[1])+Math.abs(d[i+2]-c[2])<=T};
+ st[sp++]=k;seen[k]=1;
+ while(sp){k=st[--sp];x=k%SW;y=(k/SW)|0;if(++n>lim)return{n:n,over:true};
+  if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+  if(x>0){j=k-1;if(!seen[j]&&near(j*4)){seen[j]=1;st[sp++]=j}}
+  if(x<SW-1){j=k+1;if(!seen[j]&&near(j*4)){seen[j]=1;st[sp++]=j}}
+  if(y>0){j=k-SW;if(!seen[j]&&near(j*4)){seen[j]=1;st[sp++]=j}}
+  if(y<SH-1){j=k+SW;if(!seen[j]&&near(j*4)){seen[j]=1;st[sp++]=j}}}
+ return{n:n,mask:seen,box:{x0:x0,y0:y0,x1:x1,y1:y1}}}
+// Shirt-vs-background score for every color bin (0..255). Above 128 means "more likely shirt".
+function bodyWeights(P){
+ var W=new Uint8Array(512),k;
+ for(k=0;k<512;k++){var f=0.7*P.fg0[k]+0.3*P.fgA[k],b=P.bg[k];W[k]=Math.round(255*f/(f+b+0.002))}
+ P.W=W}
+function normHist(h){var s=0,k;for(k=0;k<h.length;k++)s+=h[k];if(s)for(k=0;k<h.length;k++)h[k]/=s;return h}
+// ===== Scenery memory =====
+// Color alone can't tell your shirt from a door, wall or shadow of the same color, but those never move.
+// Each pixel remembers the color it has held steadily and since when. Once a pixel has held its color for SCN_AGE
+// seconds it is scenery, and scenery scores almost nothing as shirt. When you walk in front of something, the memory
+// is kept (your colors go into a separate "maybe new" slot), so a door is known as the door again the instant you
+// uncover it. Something new that then stays put for SCN_NEW seconds (a bag put down) becomes scenery too.
+// While your shirt box shows movement, nothing inside it ages, so you don't turn into scenery while you're there;
+// a box that sits on something completely still gets no such protection, which is what lets it let go of a door.
+var scn=null,scnUse=false,SCN_AGE=1.5,SCN_NEW=2,SCN_TOL=36;
+function scnUpdate(d,t,box){
+ var N=SW*SH,k,i,j,x,y,e;
+ if(!scn||scn.n!==N){scn={n:N,bg:new Uint8Array(N*3),bgS:new Float32Array(N),cd:new Uint8Array(N*3),cdS:new Float32Array(N),on:new Uint8Array(N),t:t};
+  for(k=0;k<N;k++){i=k*4;j=k*3;scn.bg[j]=d[i];scn.bg[j+1]=d[i+1];scn.bg[j+2]=d[i+2];scn.bgS[k]=t;scn.cdS[k]=-1}return}
+ var dt=Math.max(0,Math.min(0.5,t-scn.t)),bg=scn.bg,bgS=scn.bgS,cd=scn.cd,cdS=scn.cdS,on=scn.on;scn.t=t;
+ var bx0=1,bx1=0,by0=1,by1=0;if(box){bx0=Math.floor(box.x0);bx1=Math.ceil(box.x1);by0=Math.floor(box.y0);by1=Math.ceil(box.y1)}
+ for(y=0;y<SH;y++)for(x=0;x<SW;x++){k=y*SW+x;i=k*4;j=k*3;var inB=x>=bx0&&x<=bx1&&y>=by0&&y<=by1;
+  e=Math.abs(d[i]-bg[j])+Math.abs(d[i+1]-bg[j+1])+Math.abs(d[i+2]-bg[j+2]);
+  if(e<=SCN_TOL){   // same as remembered: follow slow lighting drift, and it keeps aging
+   bg[j]=(bg[j]*7+d[i]+4)>>3;bg[j+1]=(bg[j+1]*7+d[i+1]+4)>>3;bg[j+2]=(bg[j+2]*7+d[i+2]+4)>>3;
+   if(inB)bgS[k]=Math.min(t,bgS[k]+dt);cdS[k]=-1;on[k]=t-bgS[k]>=SCN_AGE?1:0;continue}
+  on[k]=0;
+  e=cdS[k]>=0?Math.abs(d[i]-cd[j])+Math.abs(d[i+1]-cd[j+1])+Math.abs(d[i+2]-cd[j+2]):999;
+  if(e<=SCN_TOL){
+   if(inB)cdS[k]=Math.min(t,cdS[k]+dt);
+   else if(t-cdS[k]>=SCN_NEW){bg[j]=cd[j];bg[j+1]=cd[j+1];bg[j+2]=cd[j+2];bgS[k]=cdS[k];cdS[k]=-1;on[k]=1}}
+  else{cd[j]=d[i];cd[j+1]=d[i+1];cd[j+2]=d[i+2];cdS[k]=t}}}
+// Clears the memory inside a box: whatever is there now starts out as "not scenery".
+function scnForget(b){if(!scn)return;var now=performance.now()/1000,x,y,w=b.x1-b.x0,h=b.y1-b.y0;
+ for(y=Math.max(0,Math.floor(b.y0-0.25*h));y<=Math.min(SH-1,Math.ceil(b.y1+0.25*h));y++)for(x=Math.max(0,Math.floor(b.x0-0.25*w));x<=Math.min(SW-1,Math.ceil(b.x1+0.25*w));x++){var k=y*SW+x;scn.bgS[k]=now;scn.cdS[k]=-1;scn.on[k]=0}}
+// Is anything moving in (or just around) the shirt box since the last frame?
+function boxMoving(d,pd,b){
+ var w=b.x1-b.x0,h=b.y1-b.y0,x0=Math.max(0,Math.floor(b.x0-0.25*w)),x1=Math.min(SW-1,Math.ceil(b.x1+0.25*w)),y0=Math.max(0,Math.floor(b.y0-0.25*h)),y1=Math.min(SH-1,Math.ceil(b.y1+0.25*h)),n=0,x,y,i;
+ for(y=y0;y<=y1;y++)for(x=x0;x<=x1;x++){i=(y*SW+x)*4;if(Math.abs(d[i]-pd[i])+Math.abs(d[i+1]-pd[i+1])+Math.abs(d[i+2]-pd[i+2])>40)n++}
+ return n>=Math.max(4,0.01*(x1-x0+1)*(y1-y0+1))}
+// Per-frame: shirt score for each pixel in the search area, then a summed-area table so any box's total is 4 lookups.
+var BR={x0:0,y0:0,x1:-1,y1:-1,w:0};
+function bodyFrame(d,x0,y0,x1,y1){
+ x0=Math.max(0,Math.floor(x0));y0=Math.max(0,Math.floor(y0));x1=Math.min(SW-1,Math.ceil(x1));y1=Math.min(SH-1,Math.ceil(y1));
+ var w=x1-x0+1,h=y1-y0+1,x,y,W=person.W,S=w+1,on=scnUse&&scn?scn.on:null;
+ if(!bodyMap||bodyMap.length<SW*SH){bodyMap=new Uint8Array(SW*SH);bodyII=new Int32Array((SW+1)*(SH+1))}
+ BR={x0:x0,y0:y0,x1:x1,y1:y1,w:w};
+ for(x=0;x<=w;x++)bodyII[x]=0;
+ for(y=0;y<h;y++){var row=0,o=(y+1)*S,u=y*S,src=(y+y0)*SW+x0;bodyII[o]=0;
+  for(x=0;x<w;x++){var k=src+x,i=k*4,v=W[((d[i]>>5)<<6)|((d[i+1]>>5)<<3)|(d[i+2]>>5)];if(on&&on[k])v>>=3;bodyMap[k]=v;row+=v;bodyII[o+x+1]=bodyII[u+x+1]+row}}}
+function boxSum(x0,y0,x1,y1){   // inclusive pixel box, clamped to the scored area
+ x0=Math.max(BR.x0,Math.round(x0));y0=Math.max(BR.y0,Math.round(y0));x1=Math.min(BR.x1,Math.round(x1));y1=Math.min(BR.y1,Math.round(y1));
+ if(x1<x0||y1<y0)return{s:0,a:0};
+ var S=BR.w+1;x0-=BR.x0;x1-=BR.x0;y0-=BR.y0;y1-=BR.y0;
+ return{s:bodyII[(y1+1)*S+x1+1]-bodyII[y0*S+x1+1]-bodyII[(y1+1)*S+x0]+bodyII[y0*S+x0],a:(x1-x0+1)*(y1-y0+1)}}
+// How shirt-like a box at (X,Y) with size s is: lots of shirt inside (mi), little in the ring around it (mo).
+// Each side of the ring is also checked on its own: a shirt is an isolated patch, but a box on a same-colored
+// wall, curtain or floor has that color running out past two or more sides. One full side is allowed (shorts).
+function scoreAt(P,X,Y,s){
+ var hw=P.w*s/2,hh=P.h*s/2,a=boxSum(X-hw,Y-hh,X+hw,Y+hh);if(a.a<0.5*P.w*P.h*s*s)return null;   // mostly off-screen
+ var o=boxSum(X-hw*1.5,Y-hh*1.4,X+hw*1.5,Y+hh*1.4),mi=a.s/a.a/255,mo=(o.s-a.s)/Math.max(1,o.a-a.a)/255;
+ var sides=[boxSum(X-hw*1.5,Y-hh,X-hw-1,Y+hh),boxSum(X+hw+1,Y-hh,X+hw*1.5,Y+hh),boxSum(X-hw,Y-hh*1.4,X+hw,Y-hh-1),boxSum(X-hw,Y+hh+1,X+hw,Y+hh*1.4)],full=0,k;
+ for(k=0;k<4;k++){var sd=sides[k];if(sd.a&&sd.s/sd.a/255>0.5*mi)full++}
+ return{mi:mi,mo:mo,full:full,sc:mi-0.5*mo-0.25*Math.max(0,full-1)}}
+// Coarse grid first (a few samples per shirt width, so it can't step over you), then a pixel-fine search around
+// the best few spots. distW is how much being far from (cx,cy) is penalized.
+function searchBody(P,cx,cy,rx,ry,scales,distW,nTop){
+ nTop=nTop||6;
+ var smin=Math.min.apply(null,scales),stp=Math.max(1,Math.round(Math.min(P.w,P.h)*smin/4)),top=[],si,X,Y,k,r,best=null;
+ for(si=0;si<scales.length;si++){var s=scales[si];
+  for(Y=cy-ry;Y<=cy+ry;Y+=stp)for(X=cx-rx;X<=cx+rx;X+=stp){
+   if(X<0||X>=SW||Y<0||Y>=SH)continue;
+   r=scoreAt(P,X,Y,s);if(!r)continue;
+   var sc=r.sc-distW*Math.hypot((X-cx)/P.w,(Y-cy)/P.h);
+   if(top.length<nTop||sc>top[top.length-1].sc){
+    var dup=-1;for(k=0;k<top.length;k++)if(Math.abs(top[k].x-X)<=2*stp&&Math.abs(top[k].y-Y)<=2*stp){dup=k;break}
+    if(dup>=0){if(sc>top[dup].sc)top[dup]={sc:sc,x:X,y:Y,s:s}}else top.push({sc:sc,x:X,y:Y,s:s});
+    top.sort(function(p,q){return q.sc-p.sc});if(top.length>nTop)top.length=nTop}}}
+ // refine in two steps: half-grid around each coarse spot, then every pixel around the best of those
+ var half=Math.max(1,Math.ceil(stp/2));
+ function around(x0,y0,s,rad,st){var bb=null;
+  for(var yy=y0-rad;yy<=y0+rad;yy+=st)for(var xx=x0-rad;xx<=x0+rad;xx+=st){
+   if(xx<0||xx>=SW||yy<0||yy>=SH)continue;
+   var q=scoreAt(P,xx,yy,s);if(!q)continue;
+   var v=q.sc-distW*Math.hypot((xx-cx)/P.w,(yy-cy)/P.h);
+   if(!bb||v>bb.sc)bb={sc:v,x:xx,y:yy,s:s,mi:q.mi,mo:q.mo,full:q.full,raw:q.sc}}
+  return bb}
+ for(k=0;k<top.length;k++){var c=top[k],sf=[c.s*0.95,c.s,c.s*1.05];
+  for(si=0;si<3;si++){var s2=Math.max(0.5,Math.min(1.8,sf[si])),m1=around(c.x,c.y,s2,stp,half);
+   if(!m1)continue;var m2=half>1?around(m1.x,m1.y,s2,half-1,1):m1;if(m2&&m2.sc<m1.sc)m2=m1;
+   if(m2&&(!best||m2.sc>best.sc))best=m2}}
+ return best}
+var LOST_SCALES=[0.55,0.7,0.85,1,1.2,1.45,1.75];   // you may have moved nearer or farther while out of sight
+// Is this a confident "that's you" match? (used when re-finding you, where a wrong lock is worse than waiting)
+function strongMatch(P,b){return b&&b.mi>=0.5*P.m0&&b.mo<=0.45*b.mi&&b.full<=1&&b.raw>=0.12}
+// Learns you from one click on your shirt. Returns null if the click doesn't look like a shirt.
+function markBody(px,py){
+ px=Math.max(0,Math.min(SW-1,px));py=Math.max(0,Math.min(SH-1,py));
+ var d=sctx.getImageData(0,0,SW,SH).data,N=SW*SH,rs=[],gs=[],bs=[],x,y,i,k,res=null;
+ for(y=Math.max(0,py-4);y<=Math.min(SH-1,py+4);y++)for(x=Math.max(0,px-4);x<=Math.min(SW-1,px+4);x++){i=(y*SW+x)*4;rs.push(d[i]);gs.push(d[i+1]);bs.push(d[i+2])}
+ var med=function(a){a=a.slice().sort(function(p,q){return p-q});return a[a.length>>1]},c=[med(rs),med(gs),med(bs)],sp=0;
+ for(k=0;k<rs.length;k++)sp+=Math.abs(rs[k]-c[0])+Math.abs(gs[k]-c[1])+Math.abs(bs[k]-c[2]);
+ var T=Math.min(90,Math.max(40,3*sp/rs.length+30));
+ for(k=0;k<5;k++){res=growColor(d,px,py,c,T,0.15*N);if(!res.over)break;T*=0.7;res=null}
+ if(!res)return null;
+ var bx=res.box,w=bx.x1-bx.x0+1,h=bx.y1-bx.y0+1;
+ if(res.n<Math.max(40,0.0008*N)||w>0.45*SW||h>0.6*SH||w<4||h<4)return null;
+ // colors on the shirt vs colors everywhere else (leaving a margin around you out of the background sample)
+ var fg=new Float32Array(512),bg=new Float32Array(512),mx0=bx.x0-0.6*w,mx1=bx.x1+0.6*w,my0=bx.y0-0.8*h,my1=bx.y1+1.2*h;
+ for(y=0;y<SH;y++)for(x=0;x<SW;x++){k=y*SW+x;var bn=binOf(d,k*4);
+  if(res.mask[k])fg[bn]++;else if(x<mx0||x>mx1||y<my0||y>my1)bg[bn]++}
+ normHist(fg);normHist(bg);
+ var P={fg0:fg,fgA:Float32Array.from(fg),bg:bg,w:w,h:h,s:1,cx:(bx.x0+bx.x1)/2,cy:(bx.y0+bx.y1)/2,vx:0,vy:0,
+  markT:video.currentTime,started:false,lost:false,seenT:0,t:null,n:0,conf:1,sc:0.5,cand:null,alt:null,altN:0};
+ P.home={cx:P.cx,cy:P.cy};
+ bodyWeights(P);
+ person=P;bodyFrame(d,0,0,SW-1,SH-1);
+ var a=boxSum(bx.x0,bx.y0,bx.x1,bx.y1);P.m0=Math.max(0.2,a.s/a.a/255);   // how "shirt-like" your shirt looked at the click
+ setBodyBox(P);
+ return P}
+function setBodyBox(P){var hw=P.w*P.s/2,hh=P.h*P.s/2;P.box={x0:P.cx-hw,y0:P.cy-hh,x1:P.cx+hw,y1:P.cy+hh}}
+// Puts the tracker back where you clicked, for a fresh analysis.
+function resetBody(P){P.cx=P.home.cx;P.cy=P.home.cy;P.s=1;P.vx=P.vy=0;P.fgA=Float32Array.from(P.fg0);bodyWeights(P);P.started=false;P.lost=false;P.t=null;P.n=0;P.conf=1;P.cand=null;P.alt=null;P.altN=0;setBodyBox(P)}
+function trackBody(d,t){
+ if(!person)return;
+ var P=person;
+ if(!P.started){P.started=true;P.t=t;P.cand=null;P.alt=null;P.altN=0;
+  // analysis starting on the frame you clicked: you are exactly where you clicked. Otherwise find you first.
+  if(Math.abs(t-P.markT)<0.15){P.lost=false;P.seenT=t}else{P.lost=true;P.seenT=t-3}
+  // (A look-alike can't be standing exactly there, so this check ignores the scenery memory: you may have been
+  // standing still long enough during the preview to be learned as scenery, which is undone here.)
+  if(P.lost){bodyFrame(d,0,0,SW-1,SH-1);var h0=scoreAt(P,P.home.cx,P.home.cy,1);
+   if(h0&&h0.mi>=0.5*P.m0&&h0.mo<=0.45*h0.mi&&h0.full<=1){P.lost=false;P.seenT=t;setBodyBox(P);scnForget(P.box)}}
+  P.moveT=t}
+ if(!P.lost&&prevD&&prevD.length===d.length&&boxMoving(d,prevD,P.box))P.moveT=t;
+ scnUpdate(d,performance.now()/1000,!P.lost&&t-P.moveT<1.5?P.box:null);scnUse=true;
+ var dt=Math.max(0.001,Math.min(0.5,t-P.t));P.t=t;P.n++;
+ var w=P.w*P.s,h=P.h*P.s,b,lockAt=null;
+ if(!P.lost){
+  // Following you: search around where you should be now.
+  var cx=P.cx+P.vx*dt,cy=P.cy+P.vy*dt,rx=Math.max(6,0.6*w),ry=Math.max(6,0.5*h);
+  var mx=rx+0.85*w*1.1+2,my=ry+0.75*h*1.1+2;bodyFrame(d,cx-mx,cy-my,cx+mx,cy+my);
+  b=searchBody(P,cx,cy,rx,ry,[P.s*0.92,P.s,P.s*1.08],0.04,2);
+  if(b&&b.mi>=0.35*P.m0&&b.raw>0.05&&b.full<=2)lockAt=b;
+  else if(t-P.seenT>0.25){P.lost=true;P.cand=null}         // missed for a quarter second: go looking
+ }else{
+  // Lost: search the whole picture every frame, at every size. Re-lock only on a strong match that shows up
+  // in the same place on two frames in a row, so a passing look-alike can't steal the box.
+  bodyFrame(d,0,0,SW-1,SH-1);
+  b=searchBody(P,P.cx,P.cy,SW,SH,LOST_SCALES,0.01);
+  if(strongMatch(P,b)){
+   if(P.cand&&Math.hypot(b.x-P.cand.x,b.y-P.cand.y)<0.6*Math.max(P.w*b.s,P.h*b.s)&&t-P.cand.t<0.5)lockAt=b;
+   P.cand={x:b.x,y:b.y,t:t}}
+  else P.cand=null}
+ if(lockAt){
+  var b2=lockAt,jump=P.lost,al=jump?1:0.65,nx=P.cx*(1-al)+b2.x*al,ny=P.cy*(1-al)+b2.y*al;
+  if(!jump){P.vx=P.vx*0.6+(nx-P.cx)/dt*0.4;P.vy=P.vy*0.6+(ny-P.cy)/dt*0.4;
+   var vmax=3*Math.max(P.w,P.h);P.vx=Math.max(-vmax,Math.min(vmax,P.vx));P.vy=Math.max(-vmax,Math.min(vmax,P.vy))}
+  else{P.vx=P.vy=0;P.s=b2.s}
+  P.cx=nx;P.cy=ny;P.s=jump?b2.s:P.s*0.85+b2.s*0.15;P.conf=b2.mi/P.m0;P.sc=b2.raw;P.seenT=t;P.lost=false;P.cand=null;
+  w=P.w*P.s;h=P.h*P.s;
+  // slowly learn how the shirt looks now (lighting, turning), but always stay 70% anchored to the click
+  if(!jump&&P.conf>0.75&&P.n%5===0){
+   var h2=new Float32Array(512),x,y,x0=Math.max(0,Math.round(P.cx-w/2)),x1=Math.min(SW-1,Math.round(P.cx+w/2)),y0=Math.max(0,Math.round(P.cy-h/2)),y1=Math.min(SH-1,Math.round(P.cy+h/2));
+   for(y=y0;y<=y1;y++)for(x=x0;x<=x1;x++){var k=y*SW+x;if(x>=BR.x0&&x<=BR.x1&&y>=BR.y0&&y<=BR.y1&&bodyMap[k]>140)h2[binOf(d,k*4)]++}
+   normHist(h2);for(var q=0;q<512;q++)P.fgA[q]=P.fgA[q]*0.9+h2[q]*0.1;bodyWeights(P)}
+  // Every second (twice a second if the match is only so-so), check the whole picture: if you're clearly somewhere else
+  // (it latched onto the wrong thing), move there after two checks agree.
+  if(!jump&&P.n%(P.conf<0.7?15:30)===0){
+   bodyFrame(d,0,0,SW-1,SH-1);
+   var g=searchBody(P,P.cx,P.cy,SW,SH,LOST_SCALES,0);
+   if(strongMatch(P,g)&&g.raw>P.sc+0.12&&Math.hypot(g.x-P.cx,g.y-P.cy)>Math.max(w,h)){
+    if(P.alt&&Math.hypot(g.x-P.alt.x,g.y-P.alt.y)<Math.max(w,h))P.altN++;else P.altN=1;
+    P.alt={x:g.x,y:g.y};
+    if(P.altN>=2){P.cx=g.x;P.cy=g.y;P.s=g.s;P.vx=P.vy=0;P.conf=g.mi/P.m0;P.sc=g.raw;P.altN=0;P.alt=null}}
+   else{P.altN=0;P.alt=null}}
+ }else{P.vx*=0.5;P.vy*=0.5;if(b)P.conf=b.mi/P.m0}
+ setBodyBox(P);
+ // the dashed box stays where you were last seen for 3 seconds, then turns off until you're found again
+ var z=t-P.seenT<=3?zoneOf(P.box):null;
+ bodyZone=z&&(z.x1-z.x0)*(z.y1-z.y0)<0.7*SW*SH?z:null;scnUse=false}
+// The area around the shirt that is you: head above it, arms out to the sides and overhead, legs and shoes below.
+// Padded by a ball width so a ball held at your fingertips is still inside it.
+function zoneOf(b){var w=b.x1-b.x0+1,h=b.y1-b.y0+1,m=col?1.5*(col.R0||col.R):4;return{x0:b.x0-0.8*w-m,x1:b.x1+0.8*w+m,y0:b.y0-1.1*h-m,y1:b.y1+1.7*h+m}}
+// Returns every round, ball-colored candidate in the frame (not just one), so step() can follow several and pick the ball.
+function detect(){
+ sctx.drawImage(video,0,0,SW,SH);
+ var d=sctx.getImageData(0,0,SW,SH).data,N=SW*SH,k,q,x,y,a;
+ netM=0;
+ trackBody(d,frameT);   // runs on the very first frame too, so you are found before the ball is
+ if(!prevD||prevD.length!==d.length){prevD=new Uint8ClampedArray(d);return null}
+ if(!lut)buildLut(col);
+ if(!bufs||bufs.n!==N)bufs={n:N,mot:new Uint8Array(N),tmp:new Uint8Array(N),dil:new Uint8Array(N),mask:new Uint8Array(N)};
+ var mot=bufs.mot;
+ for(k=0;k<N;k++){q=k*4;mot[k]=Math.abs(d[q]-prevD[q])+Math.abs(d[q+1]-prevD[q+1])+Math.abs(d[q+2]-prevD[q+2])>45?1:0}
+ prevD.set(d);
+ var hwp=rim.hw*SW,nx0=Math.max(0,Math.floor((rim.cx-rim.hw*0.9)*SW)),nx1=Math.min(SW,Math.ceil((rim.cx+rim.hw*0.9)*SW)),ny0=Math.max(0,Math.floor(rim.y*SH+hwp*0.4)),ny1=Math.min(SH,Math.ceil(rim.y*SH+hwp*1.7)),nc=0;
+ for(y=ny0;y<ny1;y++)for(x=nx0;x<nx1;x++)nc+=mot[y*SW+x];
+ netM=nc/Math.max(1,(nx1-nx0)*(ny1-ny0));
+ var R=col.R0||col.R,dil=null;
+ {var tmp=bufs.tmp;dil=bufs.dil;dil1(mot,tmp,SW,SH,Math.max(3,Math.round(R)),true);dil1(tmp,dil,SW,SH,Math.max(3,Math.round(R)),false)}
+ var C=8,cols=Math.ceil(SW/C),rows=Math.ceil(SH/C),cnt=new Float32Array(cols*rows),mask=bufs.mask;
+ if(!stat||stat.length!==N)stat=new Uint8Array(N);
+ for(k=0;k<N;k++){
+  q=k*4;var mt=lut[((d[q]>>3)<<10)|((d[q+1]>>3)<<5)|(d[q+2]>>3)];
+  if(!mt||mot[k])stat[k]=0;else if(stat[k]<255)stat[k]++;
+  if(!mt||(dil&&!dil[k])||stat[k]>=20){mask[k]=0;continue}
+  mask[k]=1;cnt[(((k/SW)|0)/C|0)*cols+(((k%SW)/C)|0)]++}
+ var out=[],tries=0;
+ while(tries++<6){
+  var bc=-1,bs=0,cy,cx,dy,dx;
+  for(cy=0;cy<rows;cy++)for(cx=0;cx<cols;cx++){var s2=0;for(dy=-1;dy<=1;dy++)for(dx=-1;dx<=1;dx++){var ax=cx+dx,ay=cy+dy;if(ax>=0&&ay>=0&&ax<cols&&ay<rows)s2+=cnt[ay*cols+ax]}if(s2>bs){bs=s2;bc=cy*cols+cx}}
+  if(bc<0||bs<6)break;
+  var bcx=bc%cols,bcy=(bc/cols)|0,ccx=bcx*C+C/2,ccy=bcy*C+C/2,i2;
+  for(dy=-3;dy<=3;dy++)for(dx=-3;dx<=3;dx++){var ex=bcx+dx,ey=bcy+dy;if(ex>=0&&ey>=0&&ex<cols&&ey<rows)cnt[ey*cols+ex]=0}
+  for(i2=0;i2<3;i2++){var sx=0,sy=0,n=0,rr=R*1.6+4;
+   for(y=Math.max(0,Math.floor(ccy-rr));y<Math.min(SH,ccy+rr);y++)for(x=Math.max(0,Math.floor(ccx-rr));x<Math.min(SW,ccx+rr);x++)if(mask[y*SW+x]&&(x-ccx)*(x-ccx)+(y-ccy)*(y-ccy)<=rr*rr){sx+=x;sy+=y;n++}
+   if(!n)break;ccx=sx/n;ccy=sy/n}
+  var cs=circleScore(mask,ccx,ccy,R);
+  if(!cs.ok)continue;
+  var dup=false;out.forEach(function(o){if(Math.hypot((o.x-ccx/SW)*SW,(o.y-ccy/SH)*SH)<R)dup=true});
+  if(!dup)out.push({x:ccx/SW,y:ccy/SH,r:cs.r,sc:cs.score});
+ }
+ return out;
+}
+// Every round candidate becomes a track. The ball is the track that moves fastest (a head or a rafter moves slowly),
+// and we keep following it until another track is clearly faster.
+function step(){
+ var t=frameT;
+ if(t===lastStepT)return;   // same frame twice would look like 'nothing moved'
+ lastStepT=t;
+ var cands=detect()||[],thr=netBase*2.5+0.03,speedMin=0.1*SW,used={},cur=null,i,decay,hy=rim.hw*SW/SH;
+ var zone=person?bodyZone:null;
+ // Margin just outside your area: a ball first seen here has just left your hands (it was hidden by them until now).
+ var mg=2.5*(col.R0||col.R);
+ cands.forEach(function(c){
+  var X=c.x*SW,Y=c.y*SH;
+  c.nr=Math.abs(c.x-rim.cx)<rim.hw*1.5&&Math.abs(c.y-rim.y)<hy*1.5;   // at the hoop: never treated as "in your hands"
+  c.inZone=!!zone&&!c.nr&&X>=zone.x0&&X<=zone.x1&&Y>=zone.y0&&Y<=zone.y1;
+  c.nearZone=!!zone&&!c.nr&&!c.inZone&&X>=zone.x0-mg&&X<=zone.x1+mg&&Y>=zone.y0-mg&&Y<=zone.y1+mg});
+ // Hand -> flight: a track is "held" while it is inside your area and "released" the moment it leaves.
+ // Only released balls are followed, and only if they were released after the last shot was called.
+ function release(tr,c,t){
+  var lp=tr.path.length>1?tr.path[tr.path.length-2]:null;
+  tr.rel=true;tr.relT=lp&&tr.heldT!=null?tr.heldT:t;tr.relY=lp&&tr.heldT!=null?lp.y:c.y;tr.rose=false;tr.pass=false;tr.okT=-9}
+ function flightCheck(tr,c,t){
+  if(!tr.rel||tr.rose||tr.pass)return;
+  if((tr.relY-c.y)*SH>Math.max(2,0.5*c.r))tr.rose=true;              // shots leave your hands going up
+  else if(t-tr.relT>0.6&&!c.nr)tr.pass=true}                         // a pass or dribble that never rose: not a shot
+ // Match tracks to candidates all together, closest pairs first (the shot being followed gets priority), so an old
+ // track that hasn't been seen for a while can't grab a new shot's ball from far away before the right track gets it.
+ var pairs=[],asg=[],usedT=[];
+ tracks.forEach(function(tr,ti){
+  var dt=Math.max(0.001,Math.min(t-tr.t,0.6)),px=tr.x+tr.vx*dt,py=tr.y+tr.vy*dt,gate=(12+150*dt)*SW/320;
+  cands.forEach(function(c,ci){if(c.r>tr.r*1.6||c.r<tr.r/1.6)return;var dd=Math.hypot((c.x-px)*SW,(c.y-py)*SH);
+   if(dd<gate)pairs.push({ti:ti,ci:ci,k:(dd/gate)*(tr.id===curId?0.5:1)})})});
+ pairs.sort(function(p,q){return p.k-q.k});
+ pairs.forEach(function(pr){if(used[pr.ci]||usedT[pr.ti])return;used[pr.ci]=1;usedT[pr.ti]=1;asg[pr.ti]=pr.ci});
+ tracks.forEach(function(tr,ti){
+  var bi=asg[ti];if(bi==null)return;
+  var dt=Math.max(0.001,Math.min(t-tr.t,0.6)),c=cands[bi],ref=null,j;
+  tr.path.push({x:c.x,y:c.y,t:t,r:c.r,h:c.inZone?1:0});
+  if(zone){
+   if(c.inZone){
+    // back in your hands (caught, re-gathered): the next time it leaves counts as a new release
+    if(tr.rel&&!(pend&&tr.id===curId)){tr.rel=false;tr.relT=null;tr.rose=false;tr.pass=false}
+    tr.held=true;tr.heldT=t}
+   else if(tr.held&&!tr.rel)release(tr,c,t);
+  }else if(!tr.rel||(tr.path.length>1&&t-tr.path[tr.path.length-2].t>0.25)){tr.rel=true;tr.relT=t;tr.relY=c.y;tr.rose=true}   // no shirt: any moving ball counts; one that reappears after being out of sight (held still) starts a new flight
+  flightCheck(tr,c,t);
+  while(tr.path.length&&t-tr.path[0].t>2)tr.path.shift();
+  for(j=tr.path.length-2;j>=0;j--)if(t-tr.path[j].t>=0.15){ref=tr.path[j];break}
+  decay=Math.pow(0.5,dt/0.5);
+  if(ref){var w=t-ref.t;tr.vx=(c.x-ref.x)/w;tr.vy=(c.y-ref.y)/w;tr.peak=Math.max(Math.hypot(tr.vx*SW,tr.vy*SH),tr.peak*decay)}else tr.peak*=decay;
+  tr.x=c.x;tr.y=c.y;tr.t=t;tr.hits++;tr.r=tr.r*0.7+c.r*0.3;
+  tr.q=tr.q*0.8+c.sc*0.2;
+  if(tr.rel&&!tr.pass&&arcFit(tr,t))tr.okT=t;
+ });
+ cands.forEach(function(c,ci){if(used[ci])return;
+  var tr={id:nextId++,x:c.x,y:c.y,vx:0,vy:0,t:t,hits:1,peak:0,r:c.r,q:c.sc,okT:-9,path:[{x:c.x,y:c.y,t:t,r:c.r,h:c.inZone?1:0}],held:false,heldT:null,rel:false,relT:null,relY:c.y,rose:false,pass:false};
+  if(zone){
+   if(c.inZone){tr.held=true;tr.heldT=t}
+   else if(c.nearZone){tr.held=true;tr.rel=true;tr.relT=t}            // first seen right at your fingertips: just released
+  }else{tr.rel=true;tr.relT=t;tr.rose=true}
+  tracks.push(tr)});
+ tracks=tracks.filter(function(tr){return t-tr.t<=1.2});
+ // Without your area there's no way to see a release, so after a call wait a moment and ignore anything already moving.
+ var relAfter=lastShotT;
+ var rankOf=function(tr){var sm=Math.min(speedMin,Math.max(10,4*tr.r));
+  if(!tr.rel||!tr.rose||tr.pass||tr.relT==null||tr.relT<=relAfter)return 0;   // still in hand, not a shot, or left over from the last shot
+  if(!zone&&t-lastShotT<0.6)return 0;                                            // no shirt marked: short pause after each call
+  if(tr.peak<sm||tr.hits<3)return 0;if(t-tr.okT<=(tr.id===curId?1.5:0.5))return tr.peak*2*Math.max(0.3,Math.min(1,tr.q));return 0},bestT=null,br=0;
+ for(i=0;i<tracks.length;i++){if(tracks[i].id===curId)cur=tracks[i];var r=rankOf(tracks[i]);if(r>br){br=r;bestT=tracks[i]}}
+ if(!cur||rankOf(cur)===0||(bestT&&bestT!==cur&&br>1.5*rankOf(cur)))cur=bestT;
+ var p=null;
+ if(!cur){curId=null}
+ else{
+  if(cur.id!==curId){curId=cur.id;curPre=cur.path.filter(function(q){return q.t<cur.relT&&q.t>=cur.relT-1});trail=cur.path.filter(function(q){return q.t<t&&q.t>=cur.relT});last=trail.length?trail[trail.length-1]:null;lost=0}
+  if(cur.t===t){var lq=cur.path[cur.path.length-1];p={x:cur.x,y:cur.y,t:t,r:lq.r,h:lq.h}}
+ }
+ if(p){
+  var lp=last&&lost<30&&(p.t-last.t)<1?last:null,dxp=(p.x-rim.cx)/rim.hw,dyp=(p.y-rim.y)/hy;
+  if(lp&&Math.abs(p.x-rim.cx)<rim.hw*5&&dyp<-0.5)peakT=t;
+  if(!pend&&lp&&Math.abs(dxp)<2.4&&dyp>-2.4&&dyp<0.4&&p.y>lp.y&&t-peakT<2.5&&t-lastShotT>1.0)
+   pend={t0:t,cross:null,below:0,depth:0,reb:false,side:false,netPeak:0,nearT:t,lastDx:null,lastDy:null};
+  if(pend){
+   if(Math.abs(dxp)<2.6&&Math.abs(dyp)<2.6){pend.nearT=t;pend.lastDx=dxp;pend.lastDy=dyp}
+   if(lp&&lp.y<rim.y&&p.y>=rim.y){var f=(rim.y-lp.y)/(p.y-lp.y),xc=lp.x+(p.x-lp.x)*f;pend.cross={t:t,frac:Math.abs(xc-rim.cx)/rim.hw};pend.below=0;pend.depth=0;pend.reb=false;pend.netPeak=0}
+   if(pend.cross){
+    if(dyp>0.25&&dyp<2.6&&Math.abs(dxp)<1.1&&lp&&p.y>lp.y){pend.below++;pend.depth=Math.max(pend.depth,dyp)}
+    if(dyp<-0.4&&lp&&p.y<lp.y&&t-pend.cross.t>0.05)pend.reb=true;
+   }else if(Math.abs(dxp)>1.4&&Math.abs(dyp)<1.2&&t-pend.t0>0.05&&lp&&Math.abs(p.x-rim.cx)>Math.abs(lp.x-rim.cx))pend.side=true;
+  }
+  // Rim-touch rule: once the ball comes down onto the rim line, it has 0.5 s to show up in the net detector.
+  if(lp&&p.y>lp.y&&rimTouch(lp,p)){
+   if(!pend&&t-lastShotT>1.0)pend={t0:t,cross:null,below:0,depth:0,reb:false,side:false,netPeak:0,nearT:t,lastDx:dxp,lastDy:dyp};
+   if(pend&&pend.touchT==null){pend.touchT=t;pend.touchNet=0}}
+  if(pend&&pend.touchT!=null&&t-pend.touchT<=0.5&&netPath(lp,p))pend.inNet=true;
+  trail.push(p);last=p;lost=0;
+  while(trail.length&&t-trail[0].t>2)trail.shift();
+ } else lost++;
+ if(pend){
+  if(pend.cross)pend.netPeak=Math.max(pend.netPeak,netM);
+  var c0=pend.cross;
+  if(pend.touchT!=null){
+   pend.touchNet=Math.max(pend.touchNet,netM);
+   if(pend.inNet){pend.forced=true;resolve(t)}                    // through the net detector in time: make
+   else if(t-pend.touchT>0.5){
+    // Not seen in the net detector. One exception: the ball disappeared right after dropping inside the rim
+    // and the net moved hard, i.e. it went in but the net hid it.
+    var hid=lost>=2&&last&&Math.abs(last.x-rim.cx)<rim.hw*0.9&&last.y>=rim.y-(last.r||3)/SH&&pend.touchNet>thr*1.6;
+    pend.forced=!!hid;resolve(t)}}
+  else if((c0&&c0.frac<0.85&&!pend.reb&&(pend.below>=3||pend.depth>=1.2)&&t-c0.t>0.15)||t-pend.nearT>0.7||t-pend.t0>2.6)resolve(t);
+ }else{
+  if(!(p&&Math.abs(p.x-rim.cx)<rim.hw*2.5&&Math.abs(p.y-rim.y)<hy*2.5))netBase=netBase*0.97+netM*0.03;
+  // ball vanished near the hoop and the net moved: still count the attempt
+  if(netM>thr*2&&t-peakT<1.2&&t-lastShotT>1.2&&lost>=2){pend={t0:t,cross:null,below:0,depth:0,reb:false,side:false,netPeak:netM,nearT:t-0.5,lastDx:last?(last.x-rim.cx)/rim.hw:null,lastDy:last?(last.y-rim.y)/hy:null}}
+ }
+ if(running){
+  var ls=shots[shots.length-1],pre=ls?'Shot '+shots.length+': '+(ls.make?'make':'miss')+'. ':'';
+  status(pre+(curId!=null?'Ball released, tracking the shot…':zone?'Waiting for the ball to leave your hands…':'Watching for a shot…'));
+ }
+}
+function status(s){if(s!==lastStatus){lastStatus=s;setHint(s)}}
+function draw(){
+ var W=cv.width,H=cv.height;
+ if(stillOn&&!running)ctx.drawImage(stillC,0,0,W,H);else if(camOn)ctx.drawImage(video,0,0,W,H);else{ctx.fillStyle='#000';ctx.fillRect(0,0,W,H)}
+ var showBox=!running||$('boxC').checked,nowT=running?frameT:0;
+ if(rim){var touching=running&&pend&&pend.touchT!=null;ctx.strokeStyle=touching?'#ffffff':'#ffb020';ctx.lineWidth=(touching?5:3)*W/960;ctx.beginPath();ctx.moveTo((rim.cx-rim.hw)*W,rim.y*H);ctx.lineTo((rim.cx+rim.hw)*W,rim.y*H);ctx.stroke();ctx.lineWidth=1.5;ctx.setLineDash([6,5]);ctx.strokeRect((rim.cx-rim.hw*0.9)*W,(rim.y+rim.hw*SW/SH*0.4)*H,rim.hw*1.8*W,rim.hw*SW/SH*1.3*H);ctx.setLineDash([])}
+ else if(rimPts.length){ctx.fillStyle='#ffb020';rimPts.forEach(function(q){ctx.beginPath();ctx.arc(q.x*W,q.y*H,5,0,7);ctx.fill()})}
+ if(person&&showBox){var pb=person.box,sx=W/SW,sy=H/SH,lostNow=running&&person.lost;
+  ctx.lineWidth=2;ctx.strokeStyle=lostNow?'#9a968c':'#4aa3ff';ctx.strokeRect(pb.x0*sx,pb.y0*sy,(pb.x1-pb.x0)*sx,(pb.y1-pb.y0)*sy);
+  if(bodyZone){ctx.lineWidth=1.5;ctx.setLineDash([4,4]);ctx.strokeRect(bodyZone.x0*sx,bodyZone.y0*sy,(bodyZone.x1-bodyZone.x0)*sx,(bodyZone.y1-bodyZone.y0)*sy);ctx.setLineDash([])}
+  if(lostNow){ctx.font='600 16px system-ui,sans-serif';ctx.fillStyle='#ffffff';ctx.fillText('Looking for you…',pb.x0*sx,Math.max(18,pb.y0*sy-6))}}
+ shots.forEach(function(s){if(running&&nowT-s.rt>4)return;line(s.pts,s.make?'#3ddc84':'#ff6b5b',3,0.85);
+  if(s.arc!=null&&s.pts.length){var top=s.pts.reduce(function(p,q){return q.y<p.y?q:p});ctx.font='700 15px system-ui,sans-serif';ctx.fillStyle=s.make?'#3ddc84':'#ff6b5b';ctx.fillText(s.arc+'°',top.x*W-12,top.y*H-10)}});
+ line(trail,'#ffffff',2,0.9);
+ if(last&&lost<3){ctx.strokeStyle='#ff8a3d';ctx.lineWidth=3;ctx.beginPath();ctx.arc(last.x*W,last.y*H,14,0,7);ctx.stroke()}
+ var u=W/960;
+ if(running){var l=shots[shots.length-1];
+  if(l&&nowT-l.rt<1.5&&nowT>=l.rt-0.1){ctx.font='700 '+Math.round(72*u)+'px "Barlow Condensed",Arial Narrow,sans-serif';ctx.lineWidth=6*u;ctx.strokeStyle='rgba(0,0,0,.55)';var tx=(l.make?'MAKE':'MISS')+(l.arc!=null?'  '+l.arc+'°':'');ctx.strokeText(tx,24*u,150*u);ctx.fillStyle=l.make?'#3ddc84':'#ff6b5b';ctx.fillText(tx,24*u,150*u)}
+  // scoreboard, burned into the video
+  var n=makes+misses,txt=makes+' / '+n+(n?'  '+Math.round(makes/n*100)+'%':'');
+  ctx.font='700 '+Math.round(40*u)+'px "Barlow Condensed",Arial Narrow,sans-serif';var tw=ctx.measureText(txt).width;
+  ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(W-tw-40*u,16*u,tw+24*u,54*u);ctx.fillStyle='#fff';ctx.fillText(txt,W-tw-28*u,57*u);
+  ctx.font='600 '+Math.round(22*u)+'px system-ui,sans-serif';ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(16*u,16*u,112*u,40*u);
+  ctx.fillStyle='#ff3b30';ctx.beginPath();ctx.arc(36*u,36*u,8*u,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.fillText(fmt0(nowT),52*u,44*u)}
+ if(snapAt){var left=Math.ceil((snapAt-performance.now())/1000);ctx.font='700 '+Math.round(160*u)+'px "Barlow Condensed",Arial Narrow,sans-serif';ctx.fillStyle='rgba(255,255,255,.9)';ctx.strokeStyle='rgba(0,0,0,.6)';ctx.lineWidth=8*u;ctx.textAlign='center';ctx.strokeText(left,W/2,H/2+50*u);ctx.fillText(left,W/2,H/2+50*u);ctx.textAlign='left'}
+}
+function line(pts,c,w,a){if(pts.length<2)return;var W=cv.width,H=cv.height;ctx.globalAlpha=a;ctx.strokeStyle=c;ctx.lineWidth=w;ctx.beginPath();pts.forEach(function(q,i){i?ctx.lineTo(q.x*W,q.y*H):ctx.moveTo(q.x*W,q.y*H)});ctx.stroke();ctx.globalAlpha=1}
+
+// ===== Live loop =====
+// Every camera frame: if recording, run the tracker on it; then draw the frame with the overlay onto the canvas,
+// which is what gets recorded, so the saved video has the arcs, calls and scoreboard in it.
+var scheduled=false,recT0=0,recorder=null,chunks=[],outBlob=null,outURL=null,outExt='mp4';
+function schedule(){if(scheduled||!camOn)return;scheduled=true;
+ if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(tick);else requestAnimationFrame(tick)}
+// Frame times come from when the camera captured each frame (not when this code got to it), so speeds and arcs stay right.
+var recMT0=null;
+function tick(now,meta){
+ scheduled=false;if(!camOn)return;
+ if(snapAt&&performance.now()>=snapAt)takeStill();
+ if(!running&&SW&&video.readyState>=2){   // before recording: keep learning what never moves (doors, walls, shadows)
+  sctx.drawImage(video,0,0,SW,SH);scnUpdate(sctx.getImageData(0,0,SW,SH).data,performance.now()/1000,null)}
+ if(running){
+  var ft;
+  if(meta&&meta.captureTime>0)ft=(meta.captureTime-recT0)/1000;
+  else if(meta&&meta.mediaTime>0){if(recMT0==null)recMT0=meta.mediaTime-(performance.now()-recT0)/1000;ft=meta.mediaTime-recMT0}
+  else ft=(performance.now()-recT0)/1000;
+  if(ft>frameT||frameT===0)frameT=Math.max(0,ft);
+  step()}
+ if(screen!=='results')draw();
+ schedule()}
+function pickMime(){
+ if(typeof MediaRecorder==='undefined')return null;
+ var l=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+ for(var i=0;i<l.length;i++)if(MediaRecorder.isTypeSupported(l[i]))return l[i];return''}
+goB.onclick=function(){
+ if(!rim||!col||running||!camOn)return;
+ var mime=pickMime();
+ if(mime===null||!cv.captureStream){setHint('This browser can’t record video from a web page. Try Safari on iPhone or Chrome on Android.');return}
+ var cs=cv.captureStream(30);
+ if(stream)stream.getAudioTracks().forEach(function(t){cs.addTrack(t)});
+ try{recorder=new MediaRecorder(cs,mime?{mimeType:mime,videoBitsPerSecond:6000000}:{videoBitsPerSecond:6000000})}catch(e){try{recorder=new MediaRecorder(cs)}catch(e2){setHint('Couldn’t start recording ('+e2.name+').');return}}
+ outExt=(recorder.mimeType||mime||'').indexOf('mp4')>=0?'mp4':'webm';
+ chunks=[];recorder.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data)};
+ recorder.onstop=done;
+ mode='idle';flow=false;rimPts=[];stillOn=false;snapAt=0;
+ reset();prevD=null;lastStatus='';bodyZone=null;stat=null;lastStepT=-1;
+ if(person)resetBody(person);col.R=col.R0;
+ running=true;frameT=0;recT0=performance.now();recMT0=null;keepAwake();
+ show('rec');setMarkBtns(true);canGo();
+ recorder.start(1000)};
+$('stopB').onclick=function(){if(!running)return;finish()};
+function finish(){
+ if(pend)resolve(frameT);running=false;
+ var dur=frameT;
+ show('results');render();
+ $('sum').textContent=makes+' of '+(makes+misses)+' shots made in '+fmt0(dur);
+ $('logTip').hidden=!shots.length;
+ if(!shots.length)$('log').innerHTML='<li class="tip">No shots were found. If the rim, ball or shirt marks were off, tap New setup.</li>';
+ $('outInfo').textContent='Making the video…';
+ if(recorder&&recorder.state!=='inactive')recorder.stop();else done();
+ stopCam()}   // camera off while you watch: saves battery
+function done(){
+ outBlob=chunks.length?new Blob(chunks,{type:(recorder&&recorder.mimeType)||(outExt==='mp4'?'video/mp4':'video/webm')}):null;chunks=[];
+ if(outURL)URL.revokeObjectURL(outURL);outURL=outBlob?URL.createObjectURL(outBlob):null;
+ var o=$('out');
+ if(!outURL){$('outInfo').textContent='No video was recorded.';return}
+ o.src=outURL;$('outInfo').textContent=(outBlob.size/1048576).toFixed(1)+' MB '+outExt.toUpperCase();
+ // Chrome's recordings don't say how long they are until the end has been read once; seeking needs that
+ o.onloadedmetadata=function(){if(o.duration===Infinity){o.currentTime=1e101;o.ontimeupdate=function(){o.ontimeupdate=null;o.currentTime=0}}};
+ var a=$('dlA');a.href=outURL;a.download=fileName()}
+function fileName(){var d=new Date(),p=function(n){return('0'+n).slice(-2)};return'shots-'+d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+'.'+outExt}
+$('saveB').onclick=function(){
+ if(!outBlob)return;
+ var f=new File([outBlob],fileName(),{type:outBlob.type});
+ if(navigator.canShare&&navigator.canShare({files:[f]}))navigator.share({files:[f]}).catch(function(){});
+ else $('dlA').click()};
+$('againB').onclick=function(){$('out').pause();startCam().then(function(){if(rim&&col)setHint('Same setup as before. Press Start recording when you’re ready.')})};
+$('newB').onclick=function(){$('out').pause();clearMarks();startCam()};
+
+function logShot(){render()}
+function render(){
+ document.querySelector('#mk b').textContent=makes;document.querySelector('#ms b').textContent=misses;
+ var n=makes+misses;document.getElementById('pct').textContent=n?Math.round(makes/n*100)+'%':'–';
+ var arcs=shots.filter(function(s){return s.arc!=null});document.getElementById('arcAvg').textContent=arcs.length?Math.round(arcs.reduce(function(p,s){return p+s.arc},0)/arcs.length)+'°':'–';
+ var ol=document.getElementById('log');ol.innerHTML='';
+ shots.forEach(function(s,i){
+  var li=document.createElement('li');li.className=s.make?'make':'miss';
+  var b=document.createElement('button');
+  var a=document.createElement('span');a.textContent='Shot '+(i+1)+': '+(s.make?'Make':'Miss');
+  var ar=document.createElement('small');ar.textContent=s.arc!=null?s.arc+'° arc':'arc n/a';if(s.arc==null)ar.title='Arc needs a side-on view of the shot';a.appendChild(ar);
+  var c=document.createElement('span');c.textContent=fmt(s.t);
+  b.appendChild(a);b.appendChild(c);
+  b.onclick=function(){var o=$('out');if(!o.src)return;o.currentTime=Math.max(0,s.t-1.5);o.play().catch(function(){});o.scrollIntoView({behavior:'smooth',block:'nearest'})};
+  li.appendChild(b);ol.appendChild(li)});
+}
+})();
+</script>
+</body>
+</html>
