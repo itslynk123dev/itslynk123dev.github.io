@@ -682,26 +682,29 @@ function scoreAt(P,X,Y,s){
  var hw=P.w*s/2,hh=P.h*s/2,a=boxSum(X-hw,Y-hh,X+hw,Y+hh);if(a.a<0.5*P.w*P.h*s*s)return null;   // mostly off-screen
  var o=boxSum(X-hw*1.5,Y-hh*1.4,X+hw*1.5,Y+hh*1.4),mi=a.s/a.a/255,mo=(o.s-a.s)/Math.max(1,o.a-a.a)/255;
  var sides=[boxSum(X-hw*1.5,Y-hh,X-hw-1,Y+hh),boxSum(X+hw+1,Y-hh,X+hw*1.5,Y+hh),boxSum(X-hw,Y-hh*1.4,X+hw,Y-hh-1),boxSum(X-hw,Y+hh+1,X+hw,Y+hh*1.4)],full=0,k;
- for(k=0;k<4;k++){var sd=sides[k];if(!sd.a||sd.s/sd.a/255>0.5*mi)full++}   // cut off by the picture's edge: can't tell, so it counts
- return{mi:mi,mo:mo,full:full,sc:mi-0.5*mo-0.25*Math.max(0,full-1)}}
+ var topFull=false;for(k=0;k<4;k++){var sd=sides[k];if(!sd.a||sd.s/sd.a/255>0.5*mi){full++;if(k===2)topFull=true}}   // cut off by the picture's edge: can't tell, so it counts
+ // Shirt and pants the same color: the only thing that tells them apart is that the shirt is the top of the dark
+ // shape. So a box with more of the same color right above it (it has slid down onto your pants) scores lower.
+ var sc=mi-0.5*mo-0.25*Math.max(0,full-1);if(P.cut&&topFull&&sides[2].a)sc-=0.12;
+ return{mi:mi,mo:mo,full:full,sc:sc}}
 // Coarse grid first (a few samples per shirt width, so it can't step over you), then a pixel-fine search around
 // the best few spots. distW is how much being far from (cx,cy) is penalized.
 function searchBody(P,cx,cy,rx,ry,scales,distW,nTop){
  nTop=nTop||6;
  // never smaller than a few pixels across: a speck that small matches any light or dark spot on the floor or wall
  var lo=minScale(P);scales=scales.map(function(v){return Math.max(lo,v)}).filter(function(v,i,a){return a.indexOf(v)===i});
- var smin=Math.min.apply(null,scales),stp=Math.max(1,Math.round(Math.min(P.w,P.h)*smin/4)),top=[],si,X,Y,k,r,best=null;
- for(si=0;si<scales.length;si++){var s=scales[si];
+ // each size is sampled about four times per box width (a big box doesn't need the small box's fine grid)
+ var top=[],si,X,Y,k,r,best=null,stp,smin=Math.min.apply(null,scales);
+ for(si=0;si<scales.length;si++){var s=scales[si];stp=Math.max(1,Math.round(Math.min(P.w,P.h)*(sweepCoarse?s:smin)/4));
   for(Y=cy-ry;Y<=cy+ry;Y+=stp)for(X=cx-rx;X<=cx+rx;X+=stp){
    if(X<0||X>=SW||Y<0||Y>=SH)continue;
    r=scoreAt(P,X,Y,s);if(!r)continue;
    var sc=r.sc-distW*Math.hypot((X-cx)/P.w,(Y-cy)/P.h);
    if(top.length<nTop||sc>top[top.length-1].sc){
     var dup=-1;for(k=0;k<top.length;k++)if(Math.abs(top[k].x-X)<=2*stp&&Math.abs(top[k].y-Y)<=2*stp){dup=k;break}
-    if(dup>=0){if(sc>top[dup].sc)top[dup]={sc:sc,x:X,y:Y,s:s}}else top.push({sc:sc,x:X,y:Y,s:s});
+    if(dup>=0){if(sc>top[dup].sc)top[dup]={sc:sc,x:X,y:Y,s:s,st:stp}}else top.push({sc:sc,x:X,y:Y,s:s,st:stp});
     top.sort(function(p,q){return q.sc-p.sc});if(top.length>nTop)top.length=nTop}}}
  // refine in two steps: half-grid around each coarse spot, then every pixel around the best of those
- var half=Math.max(1,Math.ceil(stp/2));
  function around(x0,y0,s,rad,st){var bb=null;
   for(var yy=y0-rad;yy<=y0+rad;yy+=st)for(var xx=x0-rad;xx<=x0+rad;xx+=st){
    if(xx<0||xx>=SW||yy<0||yy>=SH)continue;
@@ -709,11 +712,27 @@ function searchBody(P,cx,cy,rx,ry,scales,distW,nTop){
    var v=q.sc-distW*Math.hypot((xx-cx)/P.w,(yy-cy)/P.h);
    if(!bb||v>bb.sc)bb={sc:v,x:xx,y:yy,s:s,mi:q.mi,mo:q.mo,full:q.full,raw:q.sc}}
   return bb}
- for(k=0;k<top.length;k++){var c=top[k],sf=[c.s*0.95,c.s,c.s*1.05];
-  for(si=0;si<3;si++){var s2=Math.max(0.3,Math.min(1.8,sf[si])),m1=around(c.x,c.y,s2,stp,half);
+ for(k=0;k<top.length;k++){var c=top[k],sf=[c.s*0.95,c.s,c.s*1.05],half=Math.max(1,Math.ceil(c.st/2));
+  for(si=0;si<3;si++){var s2=Math.max(0.3,Math.min(1.8,sf[si])),m1=around(c.x,c.y,s2,c.st,half);
    if(!m1)continue;var m2=half>1?around(m1.x,m1.y,s2,half-1,1):m1;if(m2&&m2.sc<m1.sc)m2=m1;
    if(m2&&(!best||m2.sc>best.sc))best=m2}}
  return best}
+// Whole-picture search in pieces: each call scores one horizontal band; returns the best match once all bands are done
+// (undefined until then). Fast mode isn't real time, so it does the whole picture at once as before.
+var sweepCoarse=false;
+function sweepBands(){return app==='fast'?1:16}
+function sweepStep(P,d,kind,scales){
+ var n=sweepBands(),sw=P.sw;if(!sw||sw.kind!==kind){sw=P.sw={kind:kind,k:0,best:null}}
+ var y0=sw.k*SH/n,y1=(sw.k+1)*SH/n,mar=0.75*P.h*Math.max.apply(null,scales)+2;
+ bodyFrame(d,0,Math.max(0,y0-mar),SW-1,Math.min(SH-1,y1+mar));
+ sweepCoarse=true;var r=searchBody(P,SW/2,(y0+y1)/2,SW/2,(y1-y0)/2,scales,0,3);sweepCoarse=false;
+ if(r&&(!sw.best||r.sc>sw.best.sc))sw.best=r;
+ if(++sw.k<n)return undefined;
+ var best=sw.best;P.sw=null;if(!best)return null;
+ // the bands were looked at over the last second: look again at the winner on this frame (you may have moved)
+ var cw=P.w*best.s,ch=P.h*best.s,rr=Math.max(4,0.8*Math.max(cw,ch));
+ bodyFrame(d,best.x-rr-1.6*cw,best.y-rr-1.6*ch,best.x+rr+1.6*cw,best.y+rr+1.6*ch);
+ return searchBody(P,best.x,best.y,rr,rr,[best.s*0.9,best.s,best.s*1.1],0.02,2)}
 var LOST_SCALES=[0.3,0.4,0.55,0.7,0.85,1,1.2,1.45,1.75];   // you may have moved nearer or farther while out of sight
 // Is this a confident "that's you" match? (used when re-finding you, where a wrong lock is worse than waiting)
 function strongMatch(P,b){return b&&b.mi>=0.5*P.m0&&b.mo<=0.45*b.mi&&b.full<=1&&b.raw>=0.12}
@@ -732,6 +751,19 @@ function trimRegion(res,px,py){
  while(x0>b.x0&&cols[x0-1-b.x0]>=cr)x0--;while(x1<b.x1&&cols[x1+1-b.x0]>=cr)x1++;
  n=0;for(y=b.y0;y<=b.y1;y++)for(x=b.x0;x<=b.x1;x++){k=y*SW+x;if(m[k]){if(x<x0||x>x1||y<y0||y>y1)m[k]=0;else n++}}
  res.n=n;res.box={x0:x0,y0:y0,x1:x1,y1:y1}}
+// Shirt and pants the same color (black and black, say) are one connected patch, so the pick takes your legs too.
+// Color can't split them, but body proportions can: a torso is about 1.3 shoulder-widths tall. If the patch is much
+// taller than that, find the shoulders (the first row that's nearly full width, below hair and raised arms) and cut
+// at the waist.
+function cutWaist(res,py){
+ var m=res.mask,b=res.box,x,y,k,w=[],H=b.y1-b.y0+1;if(H<12)return;
+ for(y=b.y0;y<=b.y1;y++){var n=0;for(x=b.x0;x<=b.x1;x++)n+=m[y*SW+x];w.push(n)}
+ var up=w.slice(0,Math.ceil(H*0.5)).filter(function(v){return v>0}).sort(function(p,q){return p-q});if(!up.length)return;
+ var tw=up[Math.floor(up.length*0.75)];if(H<1.8*tw)return;   // proportions of a shirt already: nothing to cut
+ var sy=0;while(sy<H&&w[sy]<0.7*tw)sy++;
+ var cut=b.y0+sy+Math.round(1.35*tw);cut=Math.max(cut,Math.min(b.y1,py+2));if(cut>=b.y1)return;
+ var away=new Uint8Array(SW*SH),n=0,x0=SW,x1=0;for(y=b.y0;y<=b.y1;y++)for(x=b.x0;x<=b.x1;x++){k=y*SW+x;if(!m[k])continue;if(y>cut){m[k]=0;away[k]=1}else{n++;if(x<x0)x0=x;if(x>x1)x1=x}}
+ res.n=n;res.box={x0:x0,y0:b.y0,x1:x1,y1:cut};res.cut=true;res.away=away}
 // Picks the shirt around a tap. A fixed color tolerance either stops short (folds and shading make parts of a shirt
 // darker) or spills into a wall of a similar color. Instead the shirt is grown one tolerance step at a time, from the
 // tap outward, always taking the closest-colored pixel next to it (lighter grain smoothed out first, and tint
@@ -822,14 +854,14 @@ function markBody(px,py,rect){
   res=pickNear(d,px,py);
   if(!res)for(k=0;k<5;k++){res=growColor(d,px,py,c,T,0.15*N);if(!res.over)break;T*=0.7;res=null}
   if(!res)return null;
-  trimRegion(res,res.sx!=null?res.sx:px,res.sy!=null?res.sy:py)}
+  trimRegion(res,res.sx!=null?res.sx:px,res.sy!=null?res.sy:py);cutWaist(res,py)}
  var bx=res.box,w=bx.x1-bx.x0+1,h=bx.y1-bx.y0+1;
  if(!rect){var dl=new Uint8Array(N);for(y=0;y<SH;y++)for(x=0;x<SW;x++){k=y*SW+x;if(res.mask[k])for(var dy=-1;dy<=1;dy++)for(var dx=-1;dx<=1;dx++){var xx=x+dx,yy=y+dy;if(xx>=0&&yy>=0&&xx<SW&&yy<SH)dl[yy*SW+xx]=1}}res.dil=dl}
  var lm=shirtLimits();if(!rect&&(res.n<lm.minA||w>lm.maxW||h>lm.maxH||w<4||h<4))return null;
  // colors on the shirt vs colors everywhere else (leaving a margin around you out of the background sample)
  var fg=new Float32Array(NB),fv=new Float32Array(NB),bg=new Float32Array(NB),near=new Float32Array(NB),mx0=bx.x0-0.6*w,mx1=bx.x1+0.6*w,my0=bx.y0-0.8*h,my1=bx.y1+1.2*h;
  for(y=0;y<SH;y++)for(x=0;x<SW;x++){k=y*SW+x;var bn=binOf(d,k*4);
-  if(res.mask[k]){var i4=k*4;fgAdd2(fg,fv,d[i4],d[i4+1],d[i4+2])}else if(!rect&&res.dil[k])continue;else if(skip&&x>=skip.x0&&x<=skip.x1&&y>=skip.y0&&y<=skip.y1)continue;else if(x<mx0||x>mx1||y<my0||y>my1)bg[bn]++;
+  if(res.mask[k]){var i4=k*4;fgAdd2(fg,fv,d[i4],d[i4+1],d[i4+2])}else if(!rect&&(res.dil[k]||res.away&&res.away[k]))continue;else if(skip&&x>=skip.x0&&x<=skip.x1&&y>=skip.y0&&y<=skip.y1)continue;else if(x<mx0||x>mx1||y<my0||y>my1)bg[bn]++;
   else if(rect||!res.dil[k])near[bn]++}
  // The rest of you (pants, head, arms) right around the shirt counts as "not shirt" too, and strongly: in a bright
  // gym hardly anything else is as dark as your pants, so without this a gray shirt's box would slide down onto them.
@@ -842,7 +874,7 @@ function markBody(px,py,rect){
  fg=smoothHist(fg);bg=smoothHist(bg);normHist(fg);normHist(bg);
  var P={fg0:fg,fgA:Float32Array.from(fg),bg:bg,w:w,h:h,s:1,cx:(bx.x0+bx.x1)/2,cy:(bx.y0+bx.y1)/2,vx:0,vy:0,
   markT:video.currentTime,started:false,lost:false,seenT:0,t:null,n:0,conf:1,sc:0.5,cand:null,alt:null,altN:0};
- P.home={cx:P.cx,cy:P.cy};P.home0={cx:P.cx,cy:P.cy};P.gain=1;setExpo(1);expoRef(P,d,1);P.ex0=P.ex;
+ P.cut=!!res.cut;P.home={cx:P.cx,cy:P.cy};P.home0={cx:P.cx,cy:P.cy};P.gain=1;setExpo(1);expoRef(P,d,1);P.ex0=P.ex;
  // unsure: the pick never settled (shirt and background too alike); the picked area is shown so you can check it
  P.unsure=!rect&&res.stab!=null&&(res.stab>0.3||res.com>0.06);P.byBox=!!rect;
  var mc=document.createElement('canvas');mc.width=SW;mc.height=SH;var mx=mc.getContext('2d'),im=mx.createImageData(SW,SH);
@@ -851,6 +883,9 @@ function markBody(px,py,rect){
  bodyWeights(P);
  person=P;bodyFrame(d,0,0,SW-1,SH-1);
  var a=boxSum(bx.x0,bx.y0,bx.x1,bx.y1);P.m0=Math.max(0.2,a.s/a.a/255);   // how "shirt-like" your shirt looked at the click
+ // Same color carries on right below what was picked (black shirt over black pants, or only part of a dark shirt
+ // picked): then up/down can only be told apart by where the top of that shape is, so the top edge counts (scoreAt).
+ if(!P.cut&&!rect){var hh=(bx.y1-bx.y0)/2,lw=boxSum(bx.x0,bx.y1+1,bx.x1,bx.y1+0.4*hh);if(lw.a&&lw.s/lw.a/255>0.5*P.m0)P.cut=true}
  setBodyBox(P);
  return P}
 function setBodyBox(P){var hw=P.w*P.s/2,hh=P.h*P.s/2;P.box={x0:P.cx-hw,y0:P.cy-hh,x1:P.cx+hw,y1:P.cy+hh}}
@@ -888,12 +923,21 @@ function trackBody(d,t){
  }else{
   // Lost: search the whole picture every frame, at every size. Re-lock only on a strong match that shows up
   // in the same place on two frames in a row, so a passing look-alike can't steal the box.
+  if(sweepBands()>1){
+   // While playing in real time, the whole-picture search is spread over many frames (a band of the picture per
+   // frame), so the video doesn't stall; a strong match is then confirmed by a quick local search on the next frame.
+   b=null;
+   if(P.cand&&t-P.cand.t<0.5){var cs=P.cand.s,cw=P.w*cs,ch=P.h*cs;bodyFrame(d,P.cand.x-1.6*cw,P.cand.y-1.6*ch,P.cand.x+1.6*cw,P.cand.y+1.6*ch);
+    b=searchBody(P,P.cand.x,P.cand.y,Math.max(4,0.6*cw),Math.max(4,0.6*ch),[cs*0.9,cs,cs*1.1],0.04,2);
+    if(strongMatch(P,b)&&Math.hypot(b.x-P.cand.x,b.y-P.cand.y)<0.6*Math.max(cw,ch))lockAt=b;P.cand=null}
+   else{var r=sweepStep(P,d,'L',LOST_SCALES);if(r){b=r;if(strongMatch(P,r))P.cand={x:r.x,y:r.y,t:t,s:r.s}}}}
+  else{
   bodyFrame(d,0,0,SW-1,SH-1);
   b=searchBody(P,P.cx,P.cy,SW,SH,LOST_SCALES,0.01);
   if(strongMatch(P,b)){
    if(P.cand&&Math.hypot(b.x-P.cand.x,b.y-P.cand.y)<0.6*Math.max(P.w*b.s,P.h*b.s)&&t-P.cand.t<0.5)lockAt=b;
    P.cand={x:b.x,y:b.y,t:t}}
-  else P.cand=null}
+  else P.cand=null}}
  if(lockAt){
   var b2=lockAt,jump=P.lost,al=jump?1:0.65,nx=P.cx*(1-al)+b2.x*al,ny=P.cy*(1-al)+b2.y*al;
   if(!jump){P.vx=P.vx*0.6+(nx-P.cx)/dt*0.4;P.vy=P.vy*0.6+(ny-P.cy)/dt*0.4;
@@ -916,9 +960,10 @@ function trackBody(d,t){
    if(g2&&g2.raw>P.sc+0.05&&g2.mi>=0.5*P.m0&&g2.full<=1){P.cx=g2.x;P.cy=g2.y;P.s=g2.s;P.sc=g2.raw;P.conf=g2.mi/P.m0;w=P.w*P.s;h=P.h*P.s}}
   // Every second (twice a second if the match is only so-so), check the whole picture: if you're clearly somewhere else
   // (it latched onto the wrong thing), move there after two checks agree.
-  if(!jump&&P.n%(P.conf<0.7||t-P.moveT>2?15:30)===0){
-   bodyFrame(d,0,0,SW-1,SH-1);
-   var g=searchBody(P,P.cx,P.cy,SW,SH,LOST_SCALES,0);
+  var g;
+  if(!jump&&sweepBands()===1&&P.n%(P.conf<0.7||t-P.moveT>2?15:30)===0){bodyFrame(d,0,0,SW-1,SH-1);g=searchBody(P,P.cx,P.cy,SW,SH,LOST_SCALES,0)}
+  else if(!jump&&sweepBands()>1&&P.n%2===0)g=sweepStep(P,d,'G',LOST_SCALES);   // a band every other frame: done about once a second
+  if(g!==undefined){
    var gw=P.w*(g?g.s:1),gh=P.h*(g?g.s:1);
    // the box hasn't seen any movement for 2 seconds: if something shirt-like is moving elsewhere, that's more likely you
    var stuck=t-P.moveT>2;
