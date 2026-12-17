@@ -555,9 +555,9 @@ var bodyMap=null,bodyII=null;
 // green/magenta, in steps that are finest near neutral. So a gray shirt and a tan or beige wall land in different
 // bins even when they're equally bright (tan is warm, gray isn't), while a bright blue and a slightly duller blue
 // still land together. Looked up from a table, so it costs the same as the plain RGB bins it replaced.
-var NL=8,NT=11,NB=NL*NT*NT,TE=[-90,-60,-36,-20,-8,8,20,36,60,90],BINLUT=new Uint16Array(32768);
+var NL=16,NT=11,NB=NL*NT*NT,TE=[-90,-60,-36,-20,-8,8,20,36,60,90],BINLUT=new Uint16Array(32768);
 (function(){function q(v){var n=0;for(var i=0;i<TE.length;i++)if(v>=TE[i])n++;return n}
- for(var r=0;r<32;r++)for(var g=0;g<32;g++)for(var b=0;b<32;b++){var R=r*8+4,G=g*8+4,B=b*8+4,L=Math.min(NL-1,((R+G+B)/3)>>5);
+ for(var r=0;r<32;r++)for(var g=0;g<32;g++)for(var b=0;b<32;b++){var R=r*8+4,G=g*8+4,B=b*8+4,L=Math.min(NL-1,((R+G+B)/3)>>4);
   BINLUT[(r<<10)|(g<<5)|b]=(L*NT+q(R-B))*NT+q(G-(R+B)/2)}})();
 // Exposure: phones keep re-adjusting brightness (walking nearer or farther, a door opening). When your shirt and the
 // wall differ mostly in brightness, a 10% exposure change is enough to make your shirt look like the wall did when
@@ -601,6 +601,11 @@ function fgAdd(h,r,g,b,w){
  h[binOf3(r,g,b)]+=w;
  var m=(r+g+b)/3,vs=[[0.7,1],[0.85,1],[1.15,1],[1.3,1],[0.85,0.7],[1,0.7]];
  for(var i=0;i<vs.length;i++){var k=vs[i][0],c=vs[i][1],R=(m+(r-m)*c)*k,G=(m+(g-m)*c)*k,B=(m+(b-m)*c)*k;h[binOf3(Math.min(255,R),Math.min(255,G),Math.min(255,B))]+=0.3*w}}
+// Same, but the shirt's own colors and the darker/brighter/duller versions go into separate histograms.
+function fgAdd2(own,vr,r,g,b){
+ own[binOf3(r,g,b)]+=1;
+ var m=(r+g+b)/3,vs=[[0.7,1],[0.85,1],[1.15,1],[1.3,1],[0.85,0.7],[1,0.7]];
+ for(var i=0;i<vs.length;i++){var k=vs[i][0],c=vs[i][1],R=(m+(r-m)*c)*k,G=(m+(g-m)*c)*k,B=(m+(b-m)*c)*k;vr[binOf3(Math.min(255,R),Math.min(255,G),Math.min(255,B))]+=0.3}}
 function binOf3(r,g,b){return BINLUT[((r>>3)<<10)|((g>>3)<<5)|(b>>3)]}
 // Spreads each color bin a little into its neighbors, so a color near a bin edge still counts.
 function smoothHist(h){
@@ -743,18 +748,22 @@ function shirtLimits(){var N=SW*SH,L={maxW:0.45*SW,maxH:0.6*SH,maxA:0.12*N,minA:
 // Tries the tap point first; if that doesn't give a clean, shirt-sized patch (a fingertip is wide, and a far-away
 // shirt is small), tries points around the tap and takes the nearest clean one.
 function pickNear(d,px,py){
- var bl=blur3(d),lim=shirtLimits(),r0=pickShirt(d,px,py,bl,lim);
- // a shirt has a clear edge all round, and its color is rare in the picture (a wall's is everywhere), (it stops growing until the tolerance is loose), while a patch of wall
- // between other things usually has only a faint edge; and the closer to your tap the better
- var val=function(r,rr){return r.stab+0.1*rr-0.004*Math.min(r.level,60)+0.05*Math.log2(Math.max(1,r.com))};
- var rad=Math.max(4,Math.min(12,Math.round(SW/60))),best=r0,bs=r0?val(r0,0)-0.05:1e9,a,rr;
- if(r0&&r0.stab<=0.3&&r0.level>=40&&r0.com<=3)return r0;
+ var bl=blur3(d),lim=shirtLimits(),r0=pickShirt(d,px,py,bl,lim),all=[],rw=rim&&rim.hw?2*rim.hw*SW:0,a,rr;
+ if(r0){r0.rr=0;all.push(r0)}
+ var rad=Math.max(4,Math.min(12,Math.round(SW/60)));
  for(rr=rad/3;rr<=rad+0.01;rr+=rad/3)for(a=0;a<8;a++){
   var x=Math.round(px+rr*Math.cos(a*Math.PI/4)),y=Math.round(py+rr*Math.sin(a*Math.PI/4));if(x<0||y<0||x>=SW||y>=SH)continue;
-  var r=pickShirt(d,x,y,bl,lim);if(!r||r.stab>0.3||r.com>8)continue;r.sx=x;r.sy=y;var v=val(r,rr/rad);
-  if(v<bs){bs=v;best=r}}
- // nothing shirt-like near the tap, only wall-colored patches: better to ask for another tap than to guess
- if(best&&best.com>5&&!best.mask[py*SW+px])return{refused:true};
+  var r=pickShirt(d,x,y,bl,lim);if(!r||r.stab>0.3)continue;r.sx=x;r.sy=y;r.rr=rr/rad;all.push(r)}
+ if(!all.length)return null;
+ // A shirt has a clear edge all round and stops growing for a while (stable); its color is rarer in the picture than
+ // the wall's (compared among the patches found here, since what counts as rare depends on the scene); it isn't many
+ // rim-widths wide or much wider than tall; and the closer to your tap the better (your tap itself gets a head start).
+ var minC=1;all.forEach(function(r){minC=Math.min(minC,r.com)});minC=Math.max(minC,0.0005);
+ var best=null,bs=1e9;
+ all.forEach(function(r){var w=r.box.x1-r.box.x0+1,h=r.box.y1-r.box.y0+1;
+  var v=r.stab+0.1*r.rr-0.004*Math.min(r.level,60)+0.05*Math.log2(Math.max(1,r.com/minC))
+   +(rw?0.1*Math.max(0,w/rw-2.5):0)+0.15*Math.max(0,0.8-h/w)-(r===r0?0.05:0);
+  if(v<bs){bs=v;best=r}});
  return best}
 function pickShirt(d,px,py,bl,lim){
  var N=SW*SH,R=bl.R,G=bl.G,B=bl.B,x,y,k,i;
@@ -776,7 +785,7 @@ function pickShirt(d,px,py,bl,lim){
  var D=5,minA=lim.minA,qs=[],bq=1e9,best=-1;
  for(L=4;L<=Math.min(last,MAXL-D);L++){var a=cum[L],b2=bb[L];
   if(a<minA||a>lim.maxA||b2.x1-b2.x0+1>lim.maxW||b2.y1-b2.y0+1>lim.maxH)continue;   // too small, or too big to be a shirt
-  var q=(cum[L+D]-cum[Math.max(0,L-D)])/a;qs.push([L,q]);if(q<bq)bq=q}
+  var q=(cum[L+D]-cum[Math.max(0,L-D)])/(a+6*Math.sqrt(a));qs.push([L,q]);if(q<bq)bq=q}
  if(!qs.length)return null;
  // the most stable step wins; if a looser step is about as stable (a shirt filling in its shaded folds), and it is
  // still clearly short of spilling over, take that one so the whole shirt is picked
@@ -787,7 +796,7 @@ function pickShirt(d,px,py,bl,lim){
  var mr=0,mg=0,mb=0;for(k=0;k<N;k++)if(mask[k]){mr+=R[k];mg+=G[k];mb+=B[k]}mr/=Math.max(1,n);mg/=Math.max(1,n);mb/=Math.max(1,n);
  var mL=(mr+mg+mb)/3,mA=mr-mb,mB=mg-(mr+mb)/2,cn=0;
  for(k=0;k<N;k++)if(Math.abs((R[k]+G[k]+B[k])/3-mL)+1.6*(Math.abs(R[k]-B[k]-mA)+Math.abs(G[k]-(R[k]+B[k])/2-mB))<=15)cn++;
- return{n:n,mask:mask,box:bb[best],level:best,stab:bq,com:cn/Math.max(1,n)}}
+ return{n:n,mask:mask,box:bb[best],level:best,stab:bq,com:Math.max(0,cn-n)/N}}
 // rect (optional): a box you dragged around your shirt, in analysis pixels. Then that box is your shirt, no guessing.
 function markBody(px,py,rect){
  if(rect){px=Math.round((rect.x0+rect.x1)/2);py=Math.round((rect.y0+rect.y1)/2)}
@@ -806,7 +815,6 @@ function markBody(px,py,rect){
   res={n:nn,mask:mk,box:{x0:rx0,y0:ry0,x1:rx1,y1:ry1},stab:0}}
  else{
   res=pickNear(d,px,py);
-  if(res&&res.refused)return null;
   if(!res)for(k=0;k<5;k++){res=growColor(d,px,py,c,T,0.15*N);if(!res.over)break;T*=0.7;res=null}
   if(!res)return null;
   trimRegion(res,res.sx!=null?res.sx:px,res.sy!=null?res.sy:py)}
@@ -814,19 +822,24 @@ function markBody(px,py,rect){
  if(!rect){var dl=new Uint8Array(N);for(y=0;y<SH;y++)for(x=0;x<SW;x++){k=y*SW+x;if(res.mask[k])for(var dy=-1;dy<=1;dy++)for(var dx=-1;dx<=1;dx++){var xx=x+dx,yy=y+dy;if(xx>=0&&yy>=0&&xx<SW&&yy<SH)dl[yy*SW+xx]=1}}res.dil=dl}
  var lm=shirtLimits();if(!rect&&(res.n<lm.minA||w>lm.maxW||h>lm.maxH||w<4||h<4))return null;
  // colors on the shirt vs colors everywhere else (leaving a margin around you out of the background sample)
- var fg=new Float32Array(NB),bg=new Float32Array(NB),near=new Float32Array(NB),mx0=bx.x0-0.6*w,mx1=bx.x1+0.6*w,my0=bx.y0-0.8*h,my1=bx.y1+1.2*h;
+ var fg=new Float32Array(NB),fv=new Float32Array(NB),bg=new Float32Array(NB),near=new Float32Array(NB),mx0=bx.x0-0.6*w,mx1=bx.x1+0.6*w,my0=bx.y0-0.8*h,my1=bx.y1+1.2*h;
  for(y=0;y<SH;y++)for(x=0;x<SW;x++){k=y*SW+x;var bn=binOf(d,k*4);
-  if(res.mask[k]){var i4=k*4;fgAdd(fg,d[i4],d[i4+1],d[i4+2],1)}else if(!rect&&res.dil[k])continue;else if(skip&&x>=skip.x0&&x<=skip.x1&&y>=skip.y0&&y<=skip.y1)continue;else if(x<mx0||x>mx1||y<my0||y>my1)bg[bn]++;
-  else if(!rect&&!res.dil[k]||rect&&(function(j4){return Math.abs(d[j4]-c[0])+Math.abs(d[j4+1]-c[1])+Math.abs(d[j4+2]-c[2])>T})(k*4))near[bn]++}
+  if(res.mask[k]){var i4=k*4;fgAdd2(fg,fv,d[i4],d[i4+1],d[i4+2])}else if(!rect&&res.dil[k])continue;else if(skip&&x>=skip.x0&&x<=skip.x1&&y>=skip.y0&&y<=skip.y1)continue;else if(x<mx0||x>mx1||y<my0||y>my1)bg[bn]++;
+  else if(rect||!res.dil[k])near[bn]++}
  // The rest of you (pants, head, arms) right around the shirt counts as "not shirt" too, and strongly: in a bright
  // gym hardly anything else is as dark as your pants, so without this a gray shirt's box would slide down onto them.
  normHist(bg);normHist(near);for(k=0;k<NB;k++)bg[k]=0.65*bg[k]+0.35*near[k];
+ // The darker/brighter versions of your shirt color (for shade and distance) are only kept where the background around
+ // you doesn't have that color already: a mid-gray shirt's "in shade" color is a dark gray door's color, its "in bright
+ // light" color can be the wall's. There they would make the door or wall look like you.
+ var tot=0;for(k=0;k<NB;k++)tot+=fg[k];
+ for(k=0;k<NB;k++)if(fv[k])fg[k]+=fv[k]*Math.min(1,0.004/Math.max(1e-9,bg[k]));
  fg=smoothHist(fg);bg=smoothHist(bg);normHist(fg);normHist(bg);
  var P={fg0:fg,fgA:Float32Array.from(fg),bg:bg,w:w,h:h,s:1,cx:(bx.x0+bx.x1)/2,cy:(bx.y0+bx.y1)/2,vx:0,vy:0,
   markT:video.currentTime,started:false,lost:false,seenT:0,t:null,n:0,conf:1,sc:0.5,cand:null,alt:null,altN:0};
  P.home={cx:P.cx,cy:P.cy};P.home0={cx:P.cx,cy:P.cy};P.gain=1;setExpo(1);expoRef(P,d,1);P.ex0=P.ex;
  // unsure: the pick never settled (shirt and background too alike); the picked area is shown so you can check it
- P.unsure=!rect&&res.stab!=null&&(res.stab>0.3||res.com>5);P.byBox=!!rect;
+ P.unsure=!rect&&res.stab!=null&&(res.stab>0.3||res.com>0.06);P.byBox=!!rect;
  var mc=document.createElement('canvas');mc.width=SW;mc.height=SH;var mx=mc.getContext('2d'),im=mx.createImageData(SW,SH);
  for(k=0;k<N;k++)if(res.mask[k]){im.data[k*4]=74;im.data[k*4+1]=163;im.data[k*4+2]=255;im.data[k*4+3]=120}
  mx.putImageData(im,0,0);P.maskC=mc;
