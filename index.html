@@ -200,7 +200,7 @@ function show(s){screen=s;var L=app==='live';document.body.classList.toggle('rec
  cv.style.cursor=s==='setup'&&(!L||stillOn)?'crosshair':'default'}
 function canGo(){goB.disabled=running||!rim||!col||app==='live';recB.disabled=running||!rim||!col||!camOn||app!=='live';$('modesB').disabled=running}
 // highlights the button for the step you're on
-function showMode(){cv.style.touchAction=mode==='body'&&screen==='setup'?'none':'';mRimB.classList.toggle('on',mode==='rim'&&!flow);mBallB.classList.toggle('on',mode==='ball'&&!flow);mBodyB.classList.toggle('on',mode==='body'&&!flow);setupB.classList.toggle('on',flow&&mode!=='idle')}
+function showMode(){cv.style.touchAction=(mode==='body'||mode==='rim'||mode==='ball')&&screen==='setup'?'none':'';mRimB.classList.toggle('on',mode==='rim'&&!flow);mBallB.classList.toggle('on',mode==='ball'&&!flow);mBodyB.classList.toggle('on',mode==='body'&&!flow);setupB.classList.toggle('on',flow&&mode!=='idle')}
 function setHint(t){hint.textContent=t}
 function reset(){curPre=[];lastStepT=-1;tracks=[];curId=null;pend=null;netBase=0.02;trail=[];last=null;lost=99;peakT=-9;lastShotT=-9;shots=[];makes=0;misses=0;render()}
 function sizeTo(){var w=video.videoWidth,h=video.videoHeight,k=Math.min(1,1280/Math.max(w,h)),a=Math.min(1,Math.sqrt(480*270/(w*h)));cv.width=Math.round(w*k);cv.height=Math.round(h*k);SW=Math.round(w*a);SH=Math.round(h*a);frameDur=1/30;sc.width=SW;sc.height=SH;stillC.width=cv.width;stillC.height=cv.height;stat=null;prevD=null;scn=null}
@@ -238,9 +238,9 @@ function setApp(a){
  if(!L)$('upText').textContent=T.up;
  goB.textContent=goWord();stopB.textContent=a==='watch'?'Stop':'Cancel';
  var tap=L?'tap':'click';
- RIM_HINT=tap+' the left edge of the rim, then the right edge.';
+ RIM_HINT=tap+' the left edge of the rim, then the right edge. (Small on screen? Press and hold to get a magnifier, slide to aim, then let go.)';
  BALL_HINT=L?'tap the ball.':'click the ball. Scrub to a frame where it is clear and away from the rim and your body.';
- BODY_HINT=tap+' your shirt, or drag a box around it if the wall behind you is a similar color. The ball is then tracked only once it leaves your hands.';
+ BODY_HINT=tap+' your shirt (press and hold to aim with a magnifier), or drag a box around it if the wall behind you is a similar color. The ball is then tracked only once it leaves your hands.';
  cv.setAttribute('aria-label',L?'Live camera with shot tracking':'Video with shot tracking overlay');
  try{history.replaceState(null,'','#'+a)}catch(e){}
  if(L){show('start');setHint('Starting the camera…')}else{show('upload');setHint('Choose a video to begin.')}}
@@ -329,9 +329,11 @@ function doneMark(what){mode='idle';flow=false;canGo();showMode();
 
 cv.addEventListener('click',function(e){
  if(performance.now()-dragEnd<250)return;
+ var r=cv.getBoundingClientRect();markAt((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height)});
+function markAt(nx,ny){
  var L=app==='live';
  if(!video.videoWidth||running||screen!=='setup'||(L&&!stillOn))return;
- var src=L?stillC:video,r=cv.getBoundingClientRect(),nx=(e.clientX-r.left)/r.width,ny=(e.clientY-r.top)/r.height;
+ var src=L?stillC:video;
  if(mode==='rim'){
   rimPts.push({x:nx,y:ny});
   if(rimPts.length===2){
@@ -348,7 +350,7 @@ cv.addEventListener('click',function(e){
   if(flow){mode='body';showMode();setHint('Step 3 of 3: '+BODY_HINT+' (Or press '+goWord()+' to skip; any moving ball will be tracked.)')}else doneMark('Ball updated.');
  } else if(mode==='body')shirtMark(nx,ny,null);
  draw();
-});
+}
 // Shirt step: a tap picks the shirt around it; dragging a box marks exactly that box (best when the background is
 // close to your shirt's color, or something the same color touches your shirt).
 function shirtMark(nx,ny,rect){
@@ -362,13 +364,21 @@ function shirtMark(nx,ny,rect){
   else doneMark((flow?'':'Shirt updated. ')+(rect?'':'The blue shading is what was picked as your shirt (if it spills onto the wall, re-mark and drag a box around your shirt instead). ')+'The blue box is your shirt and the dashed box is you: a ball inside it counts as in your hands.')}
  else setHint((L?"Couldn't pick out your shirt there. Tap":"Couldn't pick out your shirt there. Click")+' the middle of your shirt or drag a box around it'+(flow?', or press '+goWord()+' to skip this.':L?', or take a new setup photo.':', or scrub to a clearer frame.'))}
 // Dragging on the picture during the shirt step draws a box.
-var drag=null,dragEnd=0;
-function canMarkNow(){return video.videoWidth&&!running&&screen==='setup'&&mode==='body'&&(app!=='live'||stillOn)}
+var drag=null,dragEnd=0,AIM_MS=300;
+function canMarkNow(){return video.videoWidth&&!running&&screen==='setup'&&(mode==='body'||mode==='rim'||mode==='ball')&&(app!=='live'||stillOn)}
 function evN(e){var r=cv.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}}
-cv.addEventListener('pointerdown',function(e){if(!canMarkNow())return;var p=evN(e);drag={x0:p.x,y0:p.y,x1:p.x,y1:p.y,moved:false};try{cv.setPointerCapture(e.pointerId)}catch(_){}});
-cv.addEventListener('pointermove',function(e){if(!drag)return;var p=evN(e);drag.x1=p.x;drag.y1=p.y;
- var r=cv.getBoundingClientRect();if(Math.abs(drag.x1-drag.x0)*r.width>10||Math.abs(drag.y1-drag.y0)*r.height>10)drag.moved=true;if(drag.moved){e.preventDefault();draw()}});
-function endDrag(e,cancel){if(!drag)return;var g=drag;drag=null;if(!g.moved||cancel){draw();return}
+// Press and hold: a magnifier shows exactly what is under your finger; slide to aim, let go to mark that spot.
+// A quick drag (shirt step) draws a box instead.
+cv.addEventListener('pointerdown',function(e){if(!canMarkNow())return;var p=evN(e);
+ drag={x0:p.x,y0:p.y,x1:p.x,y1:p.y,moved:false,aim:false,mouse:e.pointerType==='mouse'};try{cv.setPointerCapture(e.pointerId)}catch(_){}
+ var g=drag;setTimeout(function(){if(drag===g&&!g.moved){g.aim=true;draw()}},AIM_MS);draw()});
+cv.addEventListener('pointermove',function(e){if(!drag)return;var p=evN(e);drag.x1=p.x;drag.y1=p.y;e.preventDefault();
+ if(!drag.aim&&mode==='body'){var r=cv.getBoundingClientRect();if(Math.abs(drag.x1-drag.x0)*r.width>10||Math.abs(drag.y1-drag.y0)*r.height>10)drag.moved=true}
+ draw()});
+function endDrag(e,cancel){if(!drag)return;var g=drag;drag=null;
+ if(cancel){draw();return}
+ if(g.aim){dragEnd=performance.now();markAt(g.x1,g.y1);draw();return}   // aimed with the magnifier: mark where it points
+ if(!g.moved){draw();return}   // a plain tap: the click event marks it
  dragEnd=performance.now();var rect={x0:Math.min(g.x0,g.x1),y0:Math.min(g.y0,g.y1),x1:Math.max(g.x0,g.x1),y1:Math.max(g.y0,g.y1)};
  shirtMark((rect.x0+rect.x1)/2,(rect.y0+rect.y1)/2,rect);draw()}
 cv.addEventListener('pointerup',function(e){endDrag(e,false)});
@@ -657,6 +667,7 @@ function boxSum(x0,y0,x1,y1){   // inclusive pixel box, clamped to the scored ar
 // How shirt-like a box at (X,Y) with size s is: lots of shirt inside (mi), little in the ring around it (mo).
 // Each side of the ring is also checked on its own: a shirt is an isolated patch, but a box on a same-colored
 // wall, curtain or floor has that color running out past two or more sides. One full side is allowed (shorts).
+function minScale(P){return Math.min(1,Math.max(5/P.w,7/P.h))}
 function scoreAt(P,X,Y,s){
  var hw=P.w*s/2,hh=P.h*s/2,a=boxSum(X-hw,Y-hh,X+hw,Y+hh);if(a.a<0.5*P.w*P.h*s*s)return null;   // mostly off-screen
  var o=boxSum(X-hw*1.5,Y-hh*1.4,X+hw*1.5,Y+hh*1.4),mi=a.s/a.a/255,mo=(o.s-a.s)/Math.max(1,o.a-a.a)/255;
@@ -667,6 +678,8 @@ function scoreAt(P,X,Y,s){
 // the best few spots. distW is how much being far from (cx,cy) is penalized.
 function searchBody(P,cx,cy,rx,ry,scales,distW,nTop){
  nTop=nTop||6;
+ // never smaller than a few pixels across: a speck that small matches any light or dark spot on the floor or wall
+ var lo=minScale(P);scales=scales.map(function(v){return Math.max(lo,v)}).filter(function(v,i,a){return a.indexOf(v)===i});
  var smin=Math.min.apply(null,scales),stp=Math.max(1,Math.round(Math.min(P.w,P.h)*smin/4)),top=[],si,X,Y,k,r,best=null;
  for(si=0;si<scales.length;si++){var s=scales[si];
   for(Y=cy-ry;Y<=cy+ry;Y+=stp)for(X=cx-rx;X<=cx+rx;X+=stp){
@@ -715,16 +728,41 @@ function trimRegion(res,px,py){
 // differences, like a warm tan wall vs a neutral gray shirt, counted more than brightness, which shading changes).
 // A shirt fills in and then stops growing for a while, until the tolerance gets loose enough to break through its
 // edge into the background, which makes the picked area jump. The most stable point before such a jump is your shirt.
-function pickShirt(d,px,py){
+function blur3(d){
  var N=SW*SH,R=new Float32Array(N),G=new Float32Array(N),B=new Float32Array(N),x,y,k,i;
  for(y=0;y<SH;y++)for(x=0;x<SW;x++){var r=0,g=0,b=0,n=0;
   for(var yy=Math.max(0,y-1);yy<=Math.min(SH-1,y+1);yy++)for(var xx=Math.max(0,x-1);xx<=Math.min(SW-1,x+1);xx++){i=(yy*SW+xx)*4;r+=d[i];g+=d[i+1];b+=d[i+2];n++}
   k=y*SW+x;R[k]=r/n;G[k]=g/n;B[k]=b/n}
+ return{R:R,G:G,B:B}}
+// How big a shirt can be here. The rim you marked is a known size (a shirt is about one rim wide), so unless you're
+// standing several times closer to the camera than the hoop, your shirt can't be many rim-widths across. This keeps
+// a tap that lands on the wall beside a small, far-away shirt from picking a whole stretch of wall.
+function shirtLimits(){var N=SW*SH,L={maxW:0.45*SW,maxH:0.6*SH,maxA:0.12*N,minA:Math.max(40,0.0008*N)};
+ if(rim&&rim.hw){var rw=2*rim.hw*SW;L.maxW=Math.min(L.maxW,Math.max(24,6*rw));L.maxH=Math.min(L.maxH,Math.max(30,8*rw));L.maxA=Math.min(L.maxA,0.6*L.maxW*L.maxH);L.minA=Math.min(L.minA,Math.max(12,0.15*rw*rw))}
+ return L}
+// Tries the tap point first; if that doesn't give a clean, shirt-sized patch (a fingertip is wide, and a far-away
+// shirt is small), tries points around the tap and takes the nearest clean one.
+function pickNear(d,px,py){
+ var bl=blur3(d),lim=shirtLimits(),r0=pickShirt(d,px,py,bl,lim);
+ // a shirt has a clear edge all round, and its color is rare in the picture (a wall's is everywhere), (it stops growing until the tolerance is loose), while a patch of wall
+ // between other things usually has only a faint edge; and the closer to your tap the better
+ var val=function(r,rr){return r.stab+0.1*rr-0.004*Math.min(r.level,60)+0.05*Math.log2(Math.max(1,r.com))};
+ var rad=Math.max(4,Math.min(12,Math.round(SW/60))),best=r0,bs=r0?val(r0,0)-0.05:1e9,a,rr;
+ if(r0&&r0.stab<=0.3&&r0.level>=40&&r0.com<=3)return r0;
+ for(rr=rad/3;rr<=rad+0.01;rr+=rad/3)for(a=0;a<8;a++){
+  var x=Math.round(px+rr*Math.cos(a*Math.PI/4)),y=Math.round(py+rr*Math.sin(a*Math.PI/4));if(x<0||y<0||x>=SW||y>=SH)continue;
+  var r=pickShirt(d,x,y,bl,lim);if(!r||r.stab>0.3||r.com>8)continue;r.sx=x;r.sy=y;var v=val(r,rr/rad);
+  if(v<bs){bs=v;best=r}}
+ // nothing shirt-like near the tap, only wall-colored patches: better to ask for another tap than to guess
+ if(best&&best.com>5&&!best.mask[py*SW+px])return{refused:true};
+ return best}
+function pickShirt(d,px,py,bl,lim){
+ var N=SW*SH,R=bl.R,G=bl.G,B=bl.B,x,y,k,i;
  var rs=[],gs=[],bs=[];for(y=Math.max(0,py-2);y<=Math.min(SH-1,py+2);y++)for(x=Math.max(0,px-2);x<=Math.min(SW-1,px+2);x++){k=y*SW+x;rs.push(R[k]);gs.push(G[k]);bs.push(B[k])}
  var med=function(a){a=a.slice().sort(function(p,q){return p-q});return a[a.length>>1]},cr=med(rs),cg=med(gs),cb=med(bs);
  var cL=(cr+cg+cb)/3,cA=cr-cb,cB=cg-(cr+cb)/2;
  var dist=function(k){return Math.min(255,Math.round(Math.abs((R[k]+G[k]+B[k])/3-cL)+1.6*(Math.abs(R[k]-B[k]-cA)+Math.abs(G[k]-(R[k]+B[k])/2-cB))))};
- var MAXL=200,cap=Math.round(0.2*N),join=new Uint8Array(N).fill(255),seen=new Uint8Array(N),bk=[],cum=new Float64Array(MAXL+2),bb=[],n=0,L,x0=SW,x1=0,y0=SH,y1=0,stopL=MAXL+1;
+ var MAXL=200,cap=Math.round(Math.min(0.2*N,2*lim.maxA)),join=new Uint8Array(N).fill(255),seen=new Uint8Array(N),bk=[],cum=new Float64Array(MAXL+2),bb=[],n=0,L,x0=SW,x1=0,y0=SH,y1=0,stopL=MAXL+1;
  for(L=0;L<=MAXL;L++)bk.push([]);
  var s0=py*SW+px;bk[Math.min(MAXL,dist(s0))].push(s0);seen[s0]=1;
  for(L=0;L<=MAXL&&stopL>MAXL;L++){var q=bk[L];
@@ -735,9 +773,9 @@ function pickShirt(d,px,py){
   cum[L]=n;bb[L]={x0:x0,y0:y0,x1:x1,y1:y1}}
  var last=Math.min(L-1,MAXL);for(L=last+1;L<=MAXL+1;L++)cum[L]=Infinity;   // grew past the cap: treat as "spilled everywhere"
  // stability of the picked area at each tolerance step: how much it grows from a bit tighter to a bit looser
- var D=5,minA=Math.max(40,0.0008*N),qs=[],bq=1e9,best=-1;
+ var D=5,minA=lim.minA,qs=[],bq=1e9,best=-1;
  for(L=4;L<=Math.min(last,MAXL-D);L++){var a=cum[L],b2=bb[L];
-  if(a<minA||a>0.12*N||b2.x1-b2.x0+1>0.45*SW||b2.y1-b2.y0+1>0.6*SH)continue;   // too small, or too big to be a shirt
+  if(a<minA||a>lim.maxA||b2.x1-b2.x0+1>lim.maxW||b2.y1-b2.y0+1>lim.maxH)continue;   // too small, or too big to be a shirt
   var q=(cum[L+D]-cum[Math.max(0,L-D)])/a;qs.push([L,q]);if(q<bq)bq=q}
  if(!qs.length)return null;
  // the most stable step wins; if a looser step is about as stable (a shirt filling in its shaded folds), and it is
@@ -745,7 +783,11 @@ function pickShirt(d,px,py){
  qs.forEach(function(e){if(e[1]<=bq+0.02&&(best<0||e[0]>best&&cum[e[0]+D]<Infinity&&cum[e[0]]<=1.6*cum[best]))best=e[0]});
  bq=qs.filter(function(e){return e[0]===best})[0][1];
  var mask=new Uint8Array(N);n=0;for(k=0;k<N;k++)if(join[k]<=best){mask[k]=1;n++}
- return{n:n,mask:mask,box:bb[best],level:best,stab:bq}}
+ // how much of the whole picture is this same color: a wall's color is everywhere, a shirt's mostly just on the shirt
+ var mr=0,mg=0,mb=0;for(k=0;k<N;k++)if(mask[k]){mr+=R[k];mg+=G[k];mb+=B[k]}mr/=Math.max(1,n);mg/=Math.max(1,n);mb/=Math.max(1,n);
+ var mL=(mr+mg+mb)/3,mA=mr-mb,mB=mg-(mr+mb)/2,cn=0;
+ for(k=0;k<N;k++)if(Math.abs((R[k]+G[k]+B[k])/3-mL)+1.6*(Math.abs(R[k]-B[k]-mA)+Math.abs(G[k]-(R[k]+B[k])/2-mB))<=15)cn++;
+ return{n:n,mask:mask,box:bb[best],level:best,stab:bq,com:cn/Math.max(1,n)}}
 // rect (optional): a box you dragged around your shirt, in analysis pixels. Then that box is your shirt, no guessing.
 function markBody(px,py,rect){
  if(rect){px=Math.round((rect.x0+rect.x1)/2);py=Math.round((rect.y0+rect.y1)/2)}
@@ -763,17 +805,19 @@ function markBody(px,py,rect){
   for(y=ry0+mh;y<=ry1-mh;y++)for(x=rx0+mw;x<=rx1-mw;x++){mk[y*SW+x]=1;nn++}
   res={n:nn,mask:mk,box:{x0:rx0,y0:ry0,x1:rx1,y1:ry1},stab:0}}
  else{
-  res=pickShirt(d,px,py);
+  res=pickNear(d,px,py);
+  if(res&&res.refused)return null;
   if(!res)for(k=0;k<5;k++){res=growColor(d,px,py,c,T,0.15*N);if(!res.over)break;T*=0.7;res=null}
   if(!res)return null;
-  trimRegion(res,px,py)}
+  trimRegion(res,res.sx!=null?res.sx:px,res.sy!=null?res.sy:py)}
  var bx=res.box,w=bx.x1-bx.x0+1,h=bx.y1-bx.y0+1;
- if(!rect&&(res.n<Math.max(40,0.0008*N)||w>0.45*SW||h>0.6*SH||w<4||h<4))return null;
+ if(!rect){var dl=new Uint8Array(N);for(y=0;y<SH;y++)for(x=0;x<SW;x++){k=y*SW+x;if(res.mask[k])for(var dy=-1;dy<=1;dy++)for(var dx=-1;dx<=1;dx++){var xx=x+dx,yy=y+dy;if(xx>=0&&yy>=0&&xx<SW&&yy<SH)dl[yy*SW+xx]=1}}res.dil=dl}
+ var lm=shirtLimits();if(!rect&&(res.n<lm.minA||w>lm.maxW||h>lm.maxH||w<4||h<4))return null;
  // colors on the shirt vs colors everywhere else (leaving a margin around you out of the background sample)
  var fg=new Float32Array(NB),bg=new Float32Array(NB),near=new Float32Array(NB),mx0=bx.x0-0.6*w,mx1=bx.x1+0.6*w,my0=bx.y0-0.8*h,my1=bx.y1+1.2*h;
  for(y=0;y<SH;y++)for(x=0;x<SW;x++){k=y*SW+x;var bn=binOf(d,k*4);
-  if(res.mask[k]){var i4=k*4;fgAdd(fg,d[i4],d[i4+1],d[i4+2],1)}else if(skip&&x>=skip.x0&&x<=skip.x1&&y>=skip.y0&&y<=skip.y1)continue;else if(x<mx0||x>mx1||y<my0||y>my1)bg[bn]++;
-  else{var j4=k*4;if(Math.abs(d[j4]-c[0])+Math.abs(d[j4+1]-c[1])+Math.abs(d[j4+2]-c[2])>T)near[bn]++}}
+  if(res.mask[k]){var i4=k*4;fgAdd(fg,d[i4],d[i4+1],d[i4+2],1)}else if(!rect&&res.dil[k])continue;else if(skip&&x>=skip.x0&&x<=skip.x1&&y>=skip.y0&&y<=skip.y1)continue;else if(x<mx0||x>mx1||y<my0||y>my1)bg[bn]++;
+  else if(!rect&&!res.dil[k]||rect&&(function(j4){return Math.abs(d[j4]-c[0])+Math.abs(d[j4+1]-c[1])+Math.abs(d[j4+2]-c[2])>T})(k*4))near[bn]++}
  // The rest of you (pants, head, arms) right around the shirt counts as "not shirt" too, and strongly: in a bright
  // gym hardly anything else is as dark as your pants, so without this a gray shirt's box would slide down onto them.
  normHist(bg);normHist(near);for(k=0;k<NB;k++)bg[k]=0.65*bg[k]+0.35*near[k];
@@ -782,7 +826,7 @@ function markBody(px,py,rect){
   markT:video.currentTime,started:false,lost:false,seenT:0,t:null,n:0,conf:1,sc:0.5,cand:null,alt:null,altN:0};
  P.home={cx:P.cx,cy:P.cy};P.home0={cx:P.cx,cy:P.cy};P.gain=1;setExpo(1);expoRef(P,d,1);P.ex0=P.ex;
  // unsure: the pick never settled (shirt and background too alike); the picked area is shown so you can check it
- P.unsure=!rect&&res.stab!=null&&res.stab>0.3;P.byBox=!!rect;
+ P.unsure=!rect&&res.stab!=null&&(res.stab>0.3||res.com>5);P.byBox=!!rect;
  var mc=document.createElement('canvas');mc.width=SW;mc.height=SH;var mx=mc.getContext('2d'),im=mx.createImageData(SW,SH);
  for(k=0;k<N;k++)if(res.mask[k]){im.data[k*4]=74;im.data[k*4+1]=163;im.data[k*4+2]=255;im.data[k*4+3]=120}
  mx.putImageData(im,0,0);P.maskC=mc;
@@ -1046,6 +1090,7 @@ function drawIn(){
   if(lostNow){ctx.font='600 16px system-ui,sans-serif';ctx.fillStyle='#ffffff';ctx.fillText('Looking for you…',pb.x0*sx,Math.max(18,pb.y0*sy-6))}}
  if(person&&person.maskC&&!running&&screen==='setup'){ctx.imageSmoothingEnabled=false;ctx.drawImage(person.maskC,0,0,W,H);ctx.imageSmoothingEnabled=true}
  if(drag&&drag.moved){ctx.strokeStyle='#4aa3ff';ctx.lineWidth=2.5;ctx.setLineDash([7,5]);ctx.strokeRect(Math.min(drag.x0,drag.x1)*W,Math.min(drag.y0,drag.y1)*H,Math.abs(drag.x1-drag.x0)*W,Math.abs(drag.y1-drag.y0)*H);ctx.setLineDash([]);ctx.fillStyle='rgba(74,163,255,.15)';ctx.fillRect(Math.min(drag.x0,drag.x1)*W,Math.min(drag.y0,drag.y1)*H,Math.abs(drag.x1-drag.x0)*W,Math.abs(drag.y1-drag.y0)*H)}
+ if(drag&&!drag.moved)drawLoupe(W,H,L);
  drawShots(ctx,W,H,running?lastFive:isOn);   // while tracking: the 5 most recent shots; results: the ones switched on
  line(trail,'#ffffff',2,0.9);
  if(last&&lost<3){ctx.strokeStyle='#ff8a3d';ctx.lineWidth=3;ctx.beginPath();ctx.arc(last.x*W,last.y*H,14,0,7);ctx.stroke()}
@@ -1063,6 +1108,23 @@ function drawIn(){
    ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(mx,my,mw+20*u,30*u);ctx.fillStyle=hoop.ok?'#ffb020':'#fff';ctx.fillText(msg,mx+10*u,my+21*u)}}
  if(L&&snapAt){var left=Math.ceil((snapAt-performance.now())/1000);ctx.font='700 '+Math.round(160*u)+'px "Barlow Condensed",Arial Narrow,sans-serif';ctx.fillStyle='rgba(255,255,255,.9)';ctx.strokeStyle='rgba(0,0,0,.6)';ctx.lineWidth=8*u;ctx.textAlign='center';ctx.strokeText(left,W/2,H/2+50*u);ctx.fillText(left,W/2,H/2+50*u);ctx.textAlign='left'}
 }
+// Magnifier: 4x around the point under your finger, shown above it (below it near the top) so the finger doesn't hide it.
+function drawLoupe(W,H,L){
+ var src=L?stillC:video,sw=L?stillC.width:video.videoWidth,sh=L?stillC.height:video.videoHeight;if(!sw||!sh)return;
+ var r=cv.getBoundingClientRect(),k=W/Math.max(1,r.width),R=Math.round(Math.min(0.3*H,0.2*W)),Z=4,px=drag.x1*W,py=drag.y1*H,m=8*k;
+ // in the corner away from your finger
+ var cx=px>W/2?m+R:W-m-R,cy=py>H/2?m+R:H-m-R;
+ var hw=R/Z/W*sw,hh=R/Z/H*sh;
+ ctx.save();ctx.beginPath();ctx.arc(cx,cy,R,0,7);ctx.clip();ctx.fillStyle='#000';ctx.fillRect(cx-R,cy-R,2*R,2*R);
+ ctx.imageSmoothingEnabled=false;ctx.drawImage(src,drag.x1*sw-hw,drag.y1*sh-hh,2*hw,2*hh,cx-R,cy-R,2*R,2*R);ctx.imageSmoothingEnabled=true;
+ var g=4*k;ctx.beginPath();ctx.moveTo(cx-R,cy);ctx.lineTo(cx-g,cy);ctx.moveTo(cx+g,cy);ctx.lineTo(cx+R,cy);ctx.moveTo(cx,cy-R);ctx.lineTo(cx,cy-g);ctx.moveTo(cx,cy+g);ctx.lineTo(cx,cy+R);
+ ctx.strokeStyle='rgba(0,0,0,.7)';ctx.lineWidth=3*k;ctx.stroke();ctx.strokeStyle=drag.aim?'#3ddc84':'#ffffff';ctx.lineWidth=1.5*k;ctx.stroke();ctx.restore();
+ ctx.strokeStyle=drag.aim?'#3ddc84':'#ffffff';ctx.lineWidth=3*k;ctx.beginPath();ctx.arc(cx,cy,R,0,7);ctx.stroke();
+ // a small ring on the picture itself, where the crosshair is pointing
+ ctx.lineWidth=2*k;ctx.beginPath();ctx.arc(px,py,6*k,0,7);ctx.stroke();
+ var t=drag.aim?'Slide to aim, let go to mark':'Hold to aim';ctx.font='600 '+Math.round(13*k)+'px system-ui,sans-serif';var tw=ctx.measureText(t).width,lh=20*k;
+ var ly=cy<H/2?cy+R+4*k:cy-R-4*k-lh,lx=Math.max(2*k,Math.min(W-tw-14*k,cx-tw/2-6*k));
+ ctx.fillStyle='rgba(0,0,0,.7)';ctx.fillRect(lx,ly,tw+12*k,lh);ctx.fillStyle='#fff';ctx.fillText(t,lx+6*k,ly+14*k)}
 function line(pts,c,w,a){if(pts.length<2)return;var W=cv.width,H=cv.height;ctx.globalAlpha=a;ctx.strokeStyle=c;ctx.lineWidth=w;ctx.beginPath();pts.forEach(function(q,i){i?ctx.lineTo(q.x*W,q.y*H):ctx.moveTo(q.x*W,q.y*H)});ctx.stroke();ctx.globalAlpha=1}
 
 // ===== Hoop finder =====
