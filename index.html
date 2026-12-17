@@ -522,11 +522,20 @@ function dil1(src,dst,w,h,D,hz){
 // inside and the least around it. Anything that hasn't moved for a while (see Scenery memory) doesn't count as shirt. It only looks nearby, so it can't jump across the screen; if it loses you,
 // it stays put and widens the search slowly until it finds a strong match again.
 var bodyMap=null,bodyII=null;
-function binOf(d,i){return((d[i]>>5)<<6)|((d[i+1]>>5)<<3)|(d[i+2]>>5)}      // 8x8x8 color bins
+// Color bins: brightness (8 steps) x tint (11 x 11 steps). Tint is measured as warm/cool (red minus blue) and
+// green/magenta, in steps that are finest near neutral. So a gray shirt and a tan or beige wall land in different
+// bins even when they're equally bright (tan is warm, gray isn't), while a bright blue and a slightly duller blue
+// still land together. Looked up from a table, so it costs the same as the plain RGB bins it replaced.
+var NL=8,NT=11,NB=NL*NT*NT,TE=[-90,-60,-36,-20,-8,8,20,36,60,90],BINLUT=new Uint16Array(32768);
+(function(){function q(v){var n=0;for(var i=0;i<TE.length;i++)if(v>=TE[i])n++;return n}
+ for(var r=0;r<32;r++)for(var g=0;g<32;g++)for(var b=0;b<32;b++){var R=r*8+4,G=g*8+4,B=b*8+4,L=Math.min(NL-1,((R+G+B)/3)>>5);
+  BINLUT[(r<<10)|(g<<5)|b]=(L*NT+q(R-B))*NT+q(G-(R+B)/2)}})();
+function binOf(d,i){return BINLUT[((d[i]>>3)<<10)|((d[i+1]>>3)<<5)|(d[i+2]>>3)]}
 // Region-grows from the click over pixels close to the clicked color (sum of RGB differences <= T); returns the pixels too.
 function growColor(d,px,py,c,T,lim){
  var N=SW*SH,seen=new Uint8Array(N),st=new Int32Array(N),sp=0,n=0,x0=SW,y0=SH,x1=0,y1=0,k=py*SW+px,x,y,j;
- var near=function(i){return Math.abs(d[i]-c[0])+Math.abs(d[i+1]-c[1])+Math.abs(d[i+2]-c[2])<=T};
+ var cT=c[0]-c[2],tT=Math.max(16,T/3);
+ var near=function(i){return Math.abs(d[i]-c[0])+Math.abs(d[i+1]-c[1])+Math.abs(d[i+2]-c[2])<=T&&Math.abs(d[i]-d[i+2]-cT)<=tT};
  st[sp++]=k;seen[k]=1;
  while(sp){k=st[--sp];x=k%SW;y=(k/SW)|0;if(++n>lim)return{n:n,over:true};
   if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
@@ -537,8 +546,8 @@ function growColor(d,px,py,c,T,lim){
  return{n:n,mask:seen,box:{x0:x0,y0:y0,x1:x1,y1:y1}}}
 // Shirt-vs-background score for every color bin (0..255). Above 128 means "more likely shirt".
 function bodyWeights(P){
- var W=new Uint8Array(512),k;
- for(k=0;k<512;k++){var f=0.7*P.fg0[k]+0.3*P.fgA[k],b=P.bg[k];W[k]=Math.round(255*f/(f+b+0.002))}
+ var W=new Uint8Array(NB),k;
+ for(k=0;k<NB;k++){var f=0.7*P.fg0[k]+0.3*P.fgA[k],b=P.bg[k];W[k]=Math.round(255*f/(f+b+0.002))}
  P.W=W}
 // Adds a shirt pixel to the color model, plus the same color a bit darker, brighter and duller: from farther away,
 // in shade or after the camera re-exposes, a shirt looks like that. Black shirts barely change, but a blue or red one
@@ -547,13 +556,13 @@ function fgAdd(h,r,g,b,w){
  h[binOf3(r,g,b)]+=w;
  var m=(r+g+b)/3,vs=[[0.7,1],[0.85,1],[1.15,1],[1.3,1],[0.85,0.7],[1,0.7]];
  for(var i=0;i<vs.length;i++){var k=vs[i][0],c=vs[i][1],R=(m+(r-m)*c)*k,G=(m+(g-m)*c)*k,B=(m+(b-m)*c)*k;h[binOf3(Math.min(255,R),Math.min(255,G),Math.min(255,B))]+=0.3*w}}
-function binOf3(r,g,b){return((r>>5)<<6)|((g>>5)<<3)|(b>>5)}
+function binOf3(r,g,b){return BINLUT[((r>>3)<<10)|((g>>3)<<5)|(b>>3)]}
 // Spreads each color bin a little into its neighbors, so a color near a bin edge still counts.
 function smoothHist(h){
- var o=new Float32Array(512),r,g,b,dr,dg,db,W=[1,0.35,0.12,0.04];
- for(r=0;r<8;r++)for(g=0;g<8;g++)for(b=0;b<8;b++){var v=h[(r<<6)|(g<<3)|b];if(!v)continue;
-  for(dr=-1;dr<=1;dr++)for(dg=-1;dg<=1;dg++)for(db=-1;db<=1;db++){var R=r+dr,G=g+dg,B=b+db;if(R<0||G<0||B<0||R>7||G>7||B>7)continue;
-   o[(R<<6)|(G<<3)|B]+=v*W[Math.abs(dr)+Math.abs(dg)+Math.abs(db)]}}
+ var o=new Float32Array(NB),r,g,b,dr,dg,db,W=[1,0.35,0.12,0.04];
+ for(r=0;r<NL;r++)for(g=0;g<NT;g++)for(b=0;b<NT;b++){var v=h[(r*NT+g)*NT+b];if(!v)continue;
+  for(dr=-1;dr<=1;dr++)for(dg=-1;dg<=1;dg++)for(db=-1;db<=1;db++){var R=r+dr,G=g+dg,B=b+db;if(R<0||G<0||B<0||R>=NL||G>=NT||B>=NT)continue;
+   o[(R*NT+G)*NT+B]+=v*W[Math.abs(dr)+Math.abs(dg)+Math.abs(db)]}}
  return o}
 function normHist(h){var s=0,k;for(k=0;k<h.length;k++)s+=h[k];if(s)for(k=0;k<h.length;k++)h[k]/=s;return h}
 // ===== Scenery memory =====
@@ -564,7 +573,7 @@ function normHist(h){var s=0,k;for(k=0;k<h.length;k++)s+=h[k];if(s)for(k=0;k<h.l
 // uncover it. Something new that then stays put for SCN_NEW seconds (a bag put down) becomes scenery too.
 // While your shirt box shows movement, nothing inside it ages, so you don't turn into scenery while you're there;
 // a box that sits on something completely still gets no such protection, which is what lets it let go of a door.
-var scn=null,scnUse=false,SCN_AGE=1.5,SCN_NEW=2,SCN_TOL=36;
+var scn=null,scnUse=false,SCN_AGE=1.5,SCN_NEW=2,SCN_TOL=36,SCN_TOL_IN=16;
 function scnUpdate(d,t,box){
  var N=SW*SH,k,i,j,x,y,e;
  if(!scn||scn.n!==N){scn={n:N,bg:new Uint8Array(N*3),bgS:new Float32Array(N),cd:new Uint8Array(N*3),cdS:new Float32Array(N),on:new Uint8Array(N),t:t};
@@ -573,7 +582,9 @@ function scnUpdate(d,t,box){
  var bx0=1,bx1=0,by0=1,by1=0;if(box){bx0=Math.floor(box.x0);bx1=Math.ceil(box.x1);by0=Math.floor(box.y0);by1=Math.ceil(box.y1)}
  for(y=0;y<SH;y++)for(x=0;x<SW;x++){k=y*SW+x;i=k*4;j=k*3;var inB=x>=bx0&&x<=bx1&&y>=by0&&y<=by1;
   e=Math.abs(d[i]-bg[j])+Math.abs(d[i+1]-bg[j+1])+Math.abs(d[i+2]-bg[j+2]);
-  if(e<=SCN_TOL){   // same as remembered: follow slow lighting drift, and it keeps aging
+  // Inside your box (while you're moving) a pixel has to match the remembered scenery closely to count as "the wall
+  // again": a gray shirt in shade can come within the normal tolerance of a tan wall, and would turn into scenery.
+  if(e<=(inB?SCN_TOL_IN:SCN_TOL)){   // same as remembered: follow slow lighting drift, and it keeps aging
    bg[j]=(bg[j]*7+d[i]+4)>>3;bg[j+1]=(bg[j+1]*7+d[i+1]+4)>>3;bg[j+2]=(bg[j+2]*7+d[i+2]+4)>>3;
    if(inB)bgS[k]=Math.min(t,bgS[k]+dt);cdS[k]=-1;on[k]=t-bgS[k]>=SCN_AGE?1:0;continue}
   on[k]=0;
@@ -583,7 +594,7 @@ function scnUpdate(d,t,box){
    else if(t-cdS[k]>=SCN_NEW){bg[j]=cd[j];bg[j+1]=cd[j+1];bg[j+2]=cd[j+2];bgS[k]=cdS[k];cdS[k]=-1;on[k]=1}}
   else{cd[j]=d[i];cd[j+1]=d[i+1];cd[j+2]=d[i+2];cdS[k]=t}}}
 // Clears the memory inside a box: whatever is there now starts out as "not scenery".
-function scnForget(b){if(!scn)return;var now=performance.now()/1000,x,y,w=b.x1-b.x0,h=b.y1-b.y0;
+function scnForget(b,now){if(!scn)return;var x,y,w=b.x1-b.x0,h=b.y1-b.y0;
  for(y=Math.max(0,Math.floor(b.y0-0.25*h));y<=Math.min(SH-1,Math.ceil(b.y1+0.25*h));y++)for(x=Math.max(0,Math.floor(b.x0-0.25*w));x<=Math.min(SW-1,Math.ceil(b.x1+0.25*w));x++){var k=y*SW+x;scn.bgS[k]=now;scn.cdS[k]=-1;scn.on[k]=0}}
 // Is anything moving in (or just around) the shirt box since the last frame?
 function boxMoving(d,pd,b){
@@ -599,7 +610,7 @@ function bodyFrame(d,x0,y0,x1,y1){
  BR={x0:x0,y0:y0,x1:x1,y1:y1,w:w};
  for(x=0;x<=w;x++)bodyII[x]=0;
  for(y=0;y<h;y++){var row=0,o=(y+1)*S,u=y*S,src=(y+y0)*SW+x0;bodyII[o]=0;
-  for(x=0;x<w;x++){var k=src+x,i=k*4,v=W[((d[i]>>5)<<6)|((d[i+1]>>5)<<3)|(d[i+2]>>5)];if(on&&on[k])v>>=3;bodyMap[k]=v;row+=v;bodyII[o+x+1]=bodyII[u+x+1]+row}}}
+  for(x=0;x<w;x++){var k=src+x,i=k*4,v=W[BINLUT[((d[i]>>3)<<10)|((d[i+1]>>3)<<5)|(d[i+2]>>3)]];if(on&&on[k])v>>=3;bodyMap[k]=v;row+=v;bodyII[o+x+1]=bodyII[u+x+1]+row}}}
 function boxSum(x0,y0,x1,y1){   // inclusive pixel box, clamped to the scored area
  x0=Math.max(BR.x0,Math.round(x0));y0=Math.max(BR.y0,Math.round(y0));x1=Math.min(BR.x1,Math.round(x1));y1=Math.min(BR.y1,Math.round(y1));
  if(x1<x0||y1<y0)return{s:0,a:0};
@@ -646,6 +657,20 @@ var LOST_SCALES=[0.3,0.4,0.55,0.7,0.85,1,1.2,1.45,1.75];   // you may have moved
 // Is this a confident "that's you" match? (used when re-finding you, where a wrong lock is worse than waiting)
 function strongMatch(P,b){return b&&b.mi>=0.5*P.m0&&b.mo<=0.45*b.mi&&b.full<=1&&b.raw>=0.12}
 // Learns you from one click on your shirt. Returns null if the click doesn't look like a shirt.
+// The picked shirt area can leak out along thin strips: video compression leaves a pale, grayish edge around dark
+// pants against a light wall, close enough to a light gray shirt to be picked too, and the shirt box then stretched
+// down over the pants. Keep only the rows and columns where the pick is a good part of the shirt's width/height.
+function trimRegion(res,px,py){
+ var m=res.mask,b=res.box,rows=[],cols=[],x,y,k,n;
+ for(y=b.y0;y<=b.y1;y++){n=0;for(x=b.x0;x<=b.x1;x++)n+=m[y*SW+x];rows.push(n)}
+ var med=function(a){a=a.filter(function(v){return v>0}).sort(function(p,q){return p-q});return a.length?a[a.length>>1]:0};
+ var rr=0.35*med(rows),y0=py,y1=py;
+ while(y0>b.y0&&rows[y0-1-b.y0]>=rr)y0--;while(y1<b.y1&&rows[y1+1-b.y0]>=rr)y1++;
+ for(x=b.x0;x<=b.x1;x++){n=0;for(y=y0;y<=y1;y++)n+=m[y*SW+x];cols.push(n)}
+ var cr=0.35*med(cols),x0=px,x1=px;
+ while(x0>b.x0&&cols[x0-1-b.x0]>=cr)x0--;while(x1<b.x1&&cols[x1+1-b.x0]>=cr)x1++;
+ n=0;for(y=b.y0;y<=b.y1;y++)for(x=b.x0;x<=b.x1;x++){k=y*SW+x;if(m[k]){if(x<x0||x>x1||y<y0||y>y1)m[k]=0;else n++}}
+ res.n=n;res.box={x0:x0,y0:y0,x1:x1,y1:y1}}
 function markBody(px,py){
  px=Math.max(0,Math.min(SW-1,px));py=Math.max(0,Math.min(SH-1,py));
  var d=sctx.getImageData(0,0,SW,SH).data,N=SW*SH,rs=[],gs=[],bs=[],x,y,i,k,res=null;
@@ -655,12 +680,17 @@ function markBody(px,py){
  var T=Math.min(90,Math.max(40,3*sp/rs.length+30));
  for(k=0;k<5;k++){res=growColor(d,px,py,c,T,0.15*N);if(!res.over)break;T*=0.7;res=null}
  if(!res)return null;
+ trimRegion(res,px,py);
  var bx=res.box,w=bx.x1-bx.x0+1,h=bx.y1-bx.y0+1;
  if(res.n<Math.max(40,0.0008*N)||w>0.45*SW||h>0.6*SH||w<4||h<4)return null;
  // colors on the shirt vs colors everywhere else (leaving a margin around you out of the background sample)
- var fg=new Float32Array(512),bg=new Float32Array(512),mx0=bx.x0-0.6*w,mx1=bx.x1+0.6*w,my0=bx.y0-0.8*h,my1=bx.y1+1.2*h;
+ var fg=new Float32Array(NB),bg=new Float32Array(NB),near=new Float32Array(NB),mx0=bx.x0-0.6*w,mx1=bx.x1+0.6*w,my0=bx.y0-0.8*h,my1=bx.y1+1.2*h;
  for(y=0;y<SH;y++)for(x=0;x<SW;x++){k=y*SW+x;var bn=binOf(d,k*4);
-  if(res.mask[k]){var i4=k*4;fgAdd(fg,d[i4],d[i4+1],d[i4+2],1)}else if(x<mx0||x>mx1||y<my0||y>my1)bg[bn]++}
+  if(res.mask[k]){var i4=k*4;fgAdd(fg,d[i4],d[i4+1],d[i4+2],1)}else if(x<mx0||x>mx1||y<my0||y>my1)bg[bn]++;
+  else{var j4=k*4;if(Math.abs(d[j4]-c[0])+Math.abs(d[j4+1]-c[1])+Math.abs(d[j4+2]-c[2])>T)near[bn]++}}
+ // The rest of you (pants, head, arms) right around the shirt counts as "not shirt" too, and strongly: in a bright
+ // gym hardly anything else is as dark as your pants, so without this a gray shirt's box would slide down onto them.
+ normHist(bg);normHist(near);for(k=0;k<NB;k++)bg[k]=0.65*bg[k]+0.35*near[k];
  fg=smoothHist(fg);bg=smoothHist(bg);normHist(fg);normHist(bg);
  var P={fg0:fg,fgA:Float32Array.from(fg),bg:bg,w:w,h:h,s:1,cx:(bx.x0+bx.x1)/2,cy:(bx.y0+bx.y1)/2,vx:0,vy:0,
   markT:video.currentTime,started:false,lost:false,seenT:0,t:null,n:0,conf:1,sc:0.5,cand:null,alt:null,altN:0};
@@ -682,10 +712,10 @@ function trackBody(d,t){
   // If you're standing where your shirt was marked, start there rather than searching the whole picture
   // (a same-colored thing elsewhere could otherwise be grabbed before it's known to be scenery).
   if(P.lost){bodyFrame(d,0,0,SW-1,SH-1);var h0=scoreAt(P,P.home.cx,P.home.cy,1);
-   if(h0&&h0.mi>=0.5*P.m0&&h0.mo<=0.45*h0.mi&&h0.full<=1){P.lost=false;P.seenT=t;setBodyBox(P);scnForget(P.box)}}
+   if(h0&&h0.mi>=0.5*P.m0&&h0.mo<=0.45*h0.mi&&h0.full<=1){P.lost=false;P.seenT=t;setBodyBox(P);scnForget(P.box,app==='live'?performance.now()/1000:t)}}
   P.moveT=t}
  if(!P.lost&&prevD&&prevD.length===d.length&&boxMoving(d,prevD,P.box))P.moveT=t;
- scnUpdate(d,app==='live'?performance.now()/1000:t,!P.lost&&t-P.moveT<1.5?P.box:null);scnUse=true;
+ scnUpdate(d,app==='live'?performance.now()/1000:t,!P.lost&&(t-P.moveT<1.5||P.conf>0.8)?P.box:null);scnUse=true;
  var dt=Math.max(0.001,Math.min(0.5,t-P.t));P.t=t;P.n++;
  var w=P.w*P.s,h=P.h*P.s,b,lockAt=null;
  if(!P.lost){
@@ -713,9 +743,9 @@ function trackBody(d,t){
   w=P.w*P.s;h=P.h*P.s;
   // slowly learn how the shirt looks now (lighting, turning), but always stay 70% anchored to the click
   if(!jump&&P.conf>0.6&&P.n%5===0){
-   var h2=new Float32Array(512),x,y,x0=Math.max(0,Math.round(P.cx-w/2)),x1=Math.min(SW-1,Math.round(P.cx+w/2)),y0=Math.max(0,Math.round(P.cy-h/2)),y1=Math.min(SH-1,Math.round(P.cy+h/2));
+   var h2=new Float32Array(NB),x,y,x0=Math.max(0,Math.round(P.cx-w/2)),x1=Math.min(SW-1,Math.round(P.cx+w/2)),y0=Math.max(0,Math.round(P.cy-h/2)),y1=Math.min(SH-1,Math.round(P.cy+h/2));
    for(y=y0;y<=y1;y++)for(x=x0;x<=x1;x++){var k=y*SW+x;if(x>=BR.x0&&x<=BR.x1&&y>=BR.y0&&y<=BR.y1&&bodyMap[k]>140)fgAdd(h2,d[k*4],d[k*4+1],d[k*4+2],1)}
-   h2=smoothHist(h2);normHist(h2);for(var q=0;q<512;q++)P.fgA[q]=P.fgA[q]*0.9+h2[q]*0.1;bodyWeights(P)}
+   h2=smoothHist(h2);normHist(h2);for(var q=0;q<NB;q++)P.fgA[q]=P.fgA[q]*0.9+h2[q]*0.1;bodyWeights(P)}
   // Every second (twice a second if the match is only so-so), check the whole picture: if you're clearly somewhere else
   // (it latched onto the wrong thing), move there after two checks agree.
   if(!jump&&P.n%(P.conf<0.7?15:30)===0){
@@ -973,17 +1003,17 @@ function buildRimTpl(){
   for(y=Y0;y<=Y1;y+=3)for(x=X0;x<=X1;x+=3){if(Math.abs(x-cx0)<1.2*hp&&Math.abs(y-cy0)<1.2*hp)continue;var v=corner(x,y);if(v>bs){bs=v;bx=x;by=y}}
   if(bx<0||bs<400)continue;
   var P=mkPatch(g,bx,by,R,R,1);if(!P)continue;
-  list.push({x:bx,y:by,all:P,sp:mkPatch(g,bx,by,R,R,2),w:1/(1+Math.hypot(bx-cx0,by-cy0)/(0.25*GW))})}
+  list.push({x:bx,y:by,all:P,sp:mkPatch(g,bx,by,R,R,2)||P,w:1/(1+Math.hypot(bx-cx0,by-cy0)/(0.25*GW))})}
  // the hoop itself (rim, net, whatever of the backboard shows), weighted most when it has detail
  var hx=Math.round(1.6*hp),hy=Math.round(1.4*hp),HP=mkPatch(g,cx0,cy0,hx,hy,1);
- if(HP)list.push({x:cx0,y:cy0,all:HP,sp:mkPatch(g,cx0,cy0,hx,hy,2),w:3,hoop:true});
+ if(HP)list.push({x:cx0,y:cy0,all:HP,sp:mkPatch(g,cx0,cy0,hx,hy,2)||HP,w:3,hoop:true});
  if(list.length<3&&!HP)return;   // too little detail anywhere to re-find the hoop
  rimT={list:list,rim0:{cx:rim.cx,y:rim.y,hw:rim.hw},T:{a:1,b:0,tx:0,ty:0}};hoop={ok:true,low:0,lastFull:-9,n:0,base:0}}
 function apT(T,x,y){return{x:T.a*x-T.b*y+T.tx,y:T.b*x+T.a*y+T.ty}}
 // Best spot for one patch within +-W of (px,py): coarse on every other pixel with the sparse patch, then exact.
 function findPatch(g,an,px,py,W,st,a,b){
  var best={x:px,y:py,sc:-2},dx,dy,v;
- for(dy=-W;dy<=W;dy+=st)for(dx=-W;dx<=W;dx+=st){v=nccAt(g,st>1?an.sp:an.all,px+dx,py+dy,a,b);if(v>best.sc)best={x:px+dx,y:py+dy,sc:v}}
+ for(dy=-W;dy<=W;dy+=st)for(dx=-W;dx<=W;dx+=st){v=nccAt(g,st>1&&an.sp?an.sp:an.all,px+dx,py+dy,a,b);if(v>best.sc)best={x:px+dx,y:py+dy,sc:v}}
  if(st>1){var b2={x:best.x,y:best.y,sc:nccAt(g,an.all,best.x,best.y,a,b)};
   for(dy=-st;dy<=st;dy++)for(dx=-st;dx<=st;dx++){v=nccAt(g,an.all,best.x+dx,best.y+dy,a,b);if(v>b2.sc)b2={x:best.x+dx,y:best.y+dy,sc:v}}best=b2}
  return best}
