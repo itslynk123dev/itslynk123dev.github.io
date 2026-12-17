@@ -200,7 +200,7 @@ function show(s){screen=s;var L=app==='live';document.body.classList.toggle('rec
  cv.style.cursor=s==='setup'&&(!L||stillOn)?'crosshair':'default'}
 function canGo(){goB.disabled=running||!rim||!col||app==='live';recB.disabled=running||!rim||!col||!camOn||app!=='live';$('modesB').disabled=running}
 // highlights the button for the step you're on
-function showMode(){mRimB.classList.toggle('on',mode==='rim'&&!flow);mBallB.classList.toggle('on',mode==='ball'&&!flow);mBodyB.classList.toggle('on',mode==='body'&&!flow);setupB.classList.toggle('on',flow&&mode!=='idle')}
+function showMode(){cv.style.touchAction=mode==='body'&&screen==='setup'?'none':'';mRimB.classList.toggle('on',mode==='rim'&&!flow);mBallB.classList.toggle('on',mode==='ball'&&!flow);mBodyB.classList.toggle('on',mode==='body'&&!flow);setupB.classList.toggle('on',flow&&mode!=='idle')}
 function setHint(t){hint.textContent=t}
 function reset(){curPre=[];lastStepT=-1;tracks=[];curId=null;pend=null;netBase=0.02;trail=[];last=null;lost=99;peakT=-9;lastShotT=-9;shots=[];makes=0;misses=0;render()}
 function sizeTo(){var w=video.videoWidth,h=video.videoHeight,k=Math.min(1,1280/Math.max(w,h)),a=Math.min(1,Math.sqrt(480*270/(w*h)));cv.width=Math.round(w*k);cv.height=Math.round(h*k);SW=Math.round(w*a);SH=Math.round(h*a);frameDur=1/30;sc.width=SW;sc.height=SH;stillC.width=cv.width;stillC.height=cv.height;stat=null;prevD=null;scn=null}
@@ -215,8 +215,8 @@ var TEXT={
   log:'Use the switches to compare shot paths on the picture above. Tap a shot to watch it again in slow motion.'},
  live:{ttl:'Shot Tracker · Live camera',sub:'Point your phone at the hoop, record your session, and get a video with every make, miss and arc drawn in.',
   log:'Use the switches to compare shot paths on the chart above. Tap a shot to jump to it in the video.'}};
-var TIP_UP='Use the slider or the frame buttons to find a frame where the ball and your shirt are clear before you click them. The tracker follows a round, ball-colored object that moves in a smooth arc, so heads, feet and rafters are ignored. Once your shirt is marked the tracker follows you, and the ball only counts as a shot from the moment it leaves your hands going up. Things that never move, like a door, a wall or a shadow the same color as your shirt, are learned as scenery, so the tracker won\u2019t stick to them. If you skip the shirt, any moving ball is tracked. If the camera moves during the clip (bumped, or held by hand), the app finds the hoop again by itself and moves the rim marking to match; it recognizes the whole scene (floor lines, walls, bleachers, the hoop), not just the backboard, so it works from side angles too, and it handles the camera tilting or zooming slightly. The dashed box under the rim is the net detector: once the ball comes down onto the rim line, it has 0.5 seconds to show up in that box, or the shot counts as a miss. The arc (release angle, a common target is roughly 45–55°) needs the camera off to the side of the shot. While tracking, the 5 most recent shot paths are shown; on the results screen you can switch every shot\u2019s path on or off.';
-var TIP_LIVE='How setup works: take a setup photo with you standing where you shoot, holding the ball (use the 10-second timer if you\u2019re filming yourself). Then on the photo tap the left and right edges of the rim, the ball, and your shirt. Once your shirt is marked, the ball only counts as a shot from the moment it leaves your hands going up; if you skip the shirt, any moving ball is tracked. Things that never move, like a door or a shadow the same color as your shirt, are learned as scenery, so the tracker won\u2019t stick to them. If the camera gets bumped, the app finds the hoop again by itself and moves the rim marking to match (you\u2019ll see \u201cHoop re-aligned\u201d); it recognizes the whole scene (floor lines, walls, bleachers, the hoop), not just the backboard, so it works from side angles too, and it handles the camera tilting or zooming slightly. The dashed box under the rim is the net detector: once the ball comes down onto the rim line, it has 0.5 seconds to show up in that box, or the shot counts as a miss. The arc (release angle, a common target is roughly 45–55°) needs the camera off to the side of the shot. While recording, the 5 most recent shot paths are shown; at the end you can switch every shot\u2019s path on or off. Keep this page open and the screen on while recording; everything runs on your phone and nothing is uploaded.';
+var TIP_UP='Use the slider or the frame buttons to find a frame where the ball and your shirt are clear before you click them. The tracker follows a round, ball-colored object that moves in a smooth arc, so heads, feet and rafters are ignored. Once your shirt is marked the tracker follows you, and the ball only counts as a shot from the moment it leaves your hands going up. Things that never move, like a door, a wall or a shadow the same color as your shirt, are learned as scenery, so the tracker won\u2019t stick to them. If the wall behind you is close to your shirt’s color, drag a box around your shirt instead of clicking it; the blue shading shows what was picked. If you skip the shirt, any moving ball is tracked. If the camera moves during the clip (bumped, or held by hand), the app finds the hoop again by itself and moves the rim marking to match; it recognizes the whole scene (floor lines, walls, bleachers, the hoop), not just the backboard, so it works from side angles too, and it handles the camera tilting or zooming slightly. The dashed box under the rim is the net detector: once the ball comes down onto the rim line, it has 0.5 seconds to show up in that box, or the shot counts as a miss. The arc (release angle, a common target is roughly 45–55°) needs the camera off to the side of the shot. While tracking, the 5 most recent shot paths are shown; on the results screen you can switch every shot\u2019s path on or off.';
+var TIP_LIVE='How setup works: take a setup photo with you standing where you shoot, holding the ball (use the 10-second timer if you\u2019re filming yourself). Then on the photo tap the left and right edges of the rim, the ball, and your shirt. Once your shirt is marked, the ball only counts as a shot from the moment it leaves your hands going up; if the wall behind you is close to your shirt’s color, drag a box around your shirt on the photo instead of tapping it (the blue shading shows what was picked). If you skip the shirt, any moving ball is tracked. Things that never move, like a door or a shadow the same color as your shirt, are learned as scenery, so the tracker won\u2019t stick to them. If the camera gets bumped, the app finds the hoop again by itself and moves the rim marking to match (you\u2019ll see \u201cHoop re-aligned\u201d); it recognizes the whole scene (floor lines, walls, bleachers, the hoop), not just the backboard, so it works from side angles too, and it handles the camera tilting or zooming slightly. The dashed box under the rim is the net detector: once the ball comes down onto the rim line, it has 0.5 seconds to show up in that box, or the shot counts as a miss. The arc (release angle, a common target is roughly 45–55°) needs the camera off to the side of the shot. While recording, the 5 most recent shot paths are shown; at the end you can switch every shot\u2019s path on or off. Keep this page open and the screen on while recording; everything runs on your phone and nothing is uploaded.';
 var RIM_HINT,BALL_HINT,BODY_HINT;
 // Leaves whatever mode was in use: stops the camera or the video, and forgets the marks and shots.
 function leaveApp(){
@@ -240,7 +240,7 @@ function setApp(a){
  var tap=L?'tap':'click';
  RIM_HINT=tap+' the left edge of the rim, then the right edge.';
  BALL_HINT=L?'tap the ball.':'click the ball. Scrub to a frame where it is clear and away from the rim and your body.';
- BODY_HINT=tap+' your shirt. The ball is then tracked only once it leaves your hands.';
+ BODY_HINT=tap+' your shirt, or drag a box around it if the wall behind you is a similar color. The ball is then tracked only once it leaves your hands.';
  cv.setAttribute('aria-label',L?'Live camera with shot tracking':'Video with shot tracking overlay');
  try{history.replaceState(null,'','#'+a)}catch(e){}
  if(L){show('start');setHint('Starting the camera…')}else{show('upload');setHint('Choose a video to begin.')}}
@@ -328,6 +328,7 @@ function doneMark(what){mode='idle';flow=false;canGo();showMode();
  setHint(what+' Ready'+(!rim?', but the rim still needs marking.':!col?', but the ball still needs marking.':'. Press '+goWord()+'.'+(person?'':' (No shirt marked: any moving ball will be tracked.)')))}
 
 cv.addEventListener('click',function(e){
+ if(performance.now()-dragEnd<250)return;
  var L=app==='live';
  if(!video.videoWidth||running||screen!=='setup'||(L&&!stillOn))return;
  var src=L?stillC:video,r=cv.getBoundingClientRect(),nx=(e.clientX-r.left)/r.width,ny=(e.clientY-r.top)/r.height;
@@ -345,15 +346,33 @@ cv.addEventListener('click',function(e){
   var px=Math.round(nx*SW),py=Math.round(ny*SH);
   col=calibrate(px,py);canGo();if(!L)ballClick={t:video.currentTime,px:px,py:py,img:sctx.getImageData(0,0,SW,SH)};
   if(flow){mode='body';showMode();setHint('Step 3 of 3: '+BODY_HINT+' (Or press '+goWord()+' to skip; any moving ball will be tracked.)')}else doneMark('Ball updated.');
- } else if(mode==='body'){
-  sctx.drawImage(src,0,0,SW,SH);
-  var me=markBody(Math.round(nx*SW),Math.round(ny*SH));
-  if(me){if(L)me.markT=-99;else bodyClick={t:video.currentTime,px:Math.round(nx*SW),py:Math.round(ny*SH)};
-   person=me;bodyZone=zoneOf(me.box);doneMark((flow?'':'Shirt updated. ')+'The blue box is your shirt and the dashed box is you: a ball inside it counts as in your hands.')}
-  else setHint((L?"Couldn't pick out your shirt there. Tap":"Couldn't pick out your shirt there. Click")+' the middle of your shirt'+(flow?', or press '+goWord()+' to skip this.':L?', or take a new setup photo.':', or scrub to a clearer frame.'));
- }
+ } else if(mode==='body')shirtMark(nx,ny,null);
  draw();
 });
+// Shirt step: a tap picks the shirt around it; dragging a box marks exactly that box (best when the background is
+// close to your shirt's color, or something the same color touches your shirt).
+function shirtMark(nx,ny,rect){
+ var L=app==='live';sctx.drawImage(L?stillC:video,0,0,SW,SH);
+ var px=Math.round(nx*SW),py=Math.round(ny*SH),rr=rect?{x0:rect.x0*SW,y0:rect.y0*SH,x1:rect.x1*SW,y1:rect.y1*SH}:null;
+ var me=markBody(px,py,rr);
+ if(me){if(L)me.markT=-99;else bodyClick={t:video.currentTime,px:px,py:py,rect:rr};
+  person=me;bodyZone=zoneOf(me.box);
+  if(me.unsure){mode='idle';flow=false;canGo();showMode();
+   setHint('Your shirt is hard to tell apart from the background here. The blue shading is what was picked: if it\u2019s not just your shirt, '+(L?'tap':'click')+' Re-mark shirt and drag a box around your shirt instead.')}
+  else doneMark((flow?'':'Shirt updated. ')+(rect?'':'The blue shading is what was picked as your shirt (if it spills onto the wall, re-mark and drag a box around your shirt instead). ')+'The blue box is your shirt and the dashed box is you: a ball inside it counts as in your hands.')}
+ else setHint((L?"Couldn't pick out your shirt there. Tap":"Couldn't pick out your shirt there. Click")+' the middle of your shirt or drag a box around it'+(flow?', or press '+goWord()+' to skip this.':L?', or take a new setup photo.':', or scrub to a clearer frame.'))}
+// Dragging on the picture during the shirt step draws a box.
+var drag=null,dragEnd=0;
+function canMarkNow(){return video.videoWidth&&!running&&screen==='setup'&&mode==='body'&&(app!=='live'||stillOn)}
+function evN(e){var r=cv.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}}
+cv.addEventListener('pointerdown',function(e){if(!canMarkNow())return;var p=evN(e);drag={x0:p.x,y0:p.y,x1:p.x,y1:p.y,moved:false};try{cv.setPointerCapture(e.pointerId)}catch(_){}});
+cv.addEventListener('pointermove',function(e){if(!drag)return;var p=evN(e);drag.x1=p.x;drag.y1=p.y;
+ var r=cv.getBoundingClientRect();if(Math.abs(drag.x1-drag.x0)*r.width>10||Math.abs(drag.y1-drag.y0)*r.height>10)drag.moved=true;if(drag.moved){e.preventDefault();draw()}});
+function endDrag(e,cancel){if(!drag)return;var g=drag;drag=null;if(!g.moved||cancel){draw();return}
+ dragEnd=performance.now();var rect={x0:Math.min(g.x0,g.x1),y0:Math.min(g.y0,g.y1),x1:Math.max(g.x0,g.x1),y1:Math.max(g.y0,g.y1)};
+ shirtMark((rect.x0+rect.x1)/2,(rect.y0+rect.y1)/2,rect);draw()}
+cv.addEventListener('pointerup',function(e){endDrag(e,false)});
+cv.addEventListener('pointercancel',function(e){endDrag(e,true)});
 
 function hsv(r,g,b){var mx=Math.max(r,g,b),mn=Math.min(r,g,b),df=mx-mn,h=0;
  if(df){if(mx===r)h=((g-b)/df)%6;else if(mx===g)h=(b-r)/df+2;else h=(r-g)/df+4;h*=60;if(h<0)h+=360}
@@ -530,6 +549,22 @@ var NL=8,NT=11,NB=NL*NT*NT,TE=[-90,-60,-36,-20,-8,8,20,36,60,90],BINLUT=new Uint
 (function(){function q(v){var n=0;for(var i=0;i<TE.length;i++)if(v>=TE[i])n++;return n}
  for(var r=0;r<32;r++)for(var g=0;g<32;g++)for(var b=0;b<32;b++){var R=r*8+4,G=g*8+4,B=b*8+4,L=Math.min(NL-1,((R+G+B)/3)>>5);
   BINLUT[(r<<10)|(g<<5)|b]=(L*NT+q(R-B))*NT+q(G-(R+B)/2)}})();
+// Exposure: phones keep re-adjusting brightness (walking nearer or farther, a door opening). When your shirt and the
+// wall differ mostly in brightness, a 10% exposure change is enough to make your shirt look like the wall did when
+// you marked it. So every frame, how much brighter or darker the whole picture is than at marking time is measured
+// (the middle of ~1500 spots spread over the picture, so you and the ball walking around don't sway it) and undone
+// before colors are compared. EXPO maps a channel value as filmed to what it would have been at marking time.
+var EXPO=new Uint8Array(256);for(var ei=0;ei<256;ei++)EXPO[ei]=ei;
+function setExpo(g){for(var i=0;i<256;i++)EXPO[i]=Math.max(0,Math.min(255,Math.round(i/g)))}
+function expoRef(P,d,gain){var n=1500,N=SW*SH,ix=new Int32Array(n),rf=new Float32Array(n);
+ for(var i=0;i<n;i++){var k=(i*7919+13)%N,q=k*4;ix[i]=k;rf[i]=(d[q]+d[q+1]+d[q+2])/3/gain}P.ex={ix:ix,rf:rf}}
+function expoUpdate(P,d){
+ if(!P.ex||P.ex.ix.length&&P.ex.ix[P.ex.ix.length-1]>=SW*SH){expoRef(P,d,P.gain||1);return}
+ var ix=P.ex.ix,rf=P.ex.rf,r=[],i;
+ for(i=0;i<ix.length;i++){var q=ix[i]*4,l=(d[q]+d[q+1]+d[q+2])/3;if(rf[i]>25&&rf[i]<235&&l>8&&l<250)r.push(l/rf[i])}
+ if(r.length<200)return;
+ r.sort(function(a,b){return a-b});var g=Math.max(0.5,Math.min(2,r[r.length>>1]));
+ P.gain=(P.gain||1)*0.6+g*0.4;setExpo(P.gain)}
 function binOf(d,i){return BINLUT[((d[i]>>3)<<10)|((d[i+1]>>3)<<5)|(d[i+2]>>3)]}
 // Region-grows from the click over pixels close to the clicked color (sum of RGB differences <= T); returns the pixels too.
 function growColor(d,px,py,c,T,lim){
@@ -574,23 +609,26 @@ function normHist(h){var s=0,k;for(k=0;k<h.length;k++)s+=h[k];if(s)for(k=0;k<h.l
 // While your shirt box shows movement, nothing inside it ages, so you don't turn into scenery while you're there;
 // a box that sits on something completely still gets no such protection, which is what lets it let go of a door.
 var scn=null,scnUse=false,SCN_AGE=1.5,SCN_NEW=2,SCN_TOL=36,SCN_TOL_IN=16;
-function scnUpdate(d,t,box){
+function scnUpdate(d,t,box,zone){
  var N=SW*SH,k,i,j,x,y,e;
  if(!scn||scn.n!==N){scn={n:N,bg:new Uint8Array(N*3),bgS:new Float32Array(N),cd:new Uint8Array(N*3),cdS:new Float32Array(N),on:new Uint8Array(N),t:t};
   for(k=0;k<N;k++){i=k*4;j=k*3;scn.bg[j]=d[i];scn.bg[j+1]=d[i+1];scn.bg[j+2]=d[i+2];scn.bgS[k]=t;scn.cdS[k]=-1}return}
  var dt=Math.max(0,Math.min(0.5,t-scn.t)),bg=scn.bg,bgS=scn.bgS,cd=scn.cd,cdS=scn.cdS,on=scn.on;scn.t=t;
  var bx0=1,bx1=0,by0=1,by1=0;if(box){bx0=Math.floor(box.x0);bx1=Math.ceil(box.x1);by0=Math.floor(box.y0);by1=Math.ceil(box.y1)}
- for(y=0;y<SH;y++)for(x=0;x<SW;x++){k=y*SW+x;i=k*4;j=k*3;var inB=x>=bx0&&x<=bx1&&y>=by0&&y<=by1;
+ // zone: the rest of you around the shirt box (head, arms, legs). Nothing new there turns into scenery either, so
+ // standing in front of a door doesn't get your outline learned in place of the door.
+ var zx0=1,zx1=0,zy0=1,zy1=0;if(zone){zx0=Math.floor(zone.x0);zx1=Math.ceil(zone.x1);zy0=Math.floor(zone.y0);zy1=Math.ceil(zone.y1)}
+ for(y=0;y<SH;y++)for(x=0;x<SW;x++){k=y*SW+x;i=k*4;j=k*3;var inB=x>=bx0&&x<=bx1&&y>=by0&&y<=by1,inZ=inB||x>=zx0&&x<=zx1&&y>=zy0&&y<=zy1;
   e=Math.abs(d[i]-bg[j])+Math.abs(d[i+1]-bg[j+1])+Math.abs(d[i+2]-bg[j+2]);
   // Inside your box (while you're moving) a pixel has to match the remembered scenery closely to count as "the wall
   // again": a gray shirt in shade can come within the normal tolerance of a tan wall, and would turn into scenery.
   if(e<=(inB?SCN_TOL_IN:SCN_TOL)){   // same as remembered: follow slow lighting drift, and it keeps aging
    bg[j]=(bg[j]*7+d[i]+4)>>3;bg[j+1]=(bg[j+1]*7+d[i+1]+4)>>3;bg[j+2]=(bg[j+2]*7+d[i+2]+4)>>3;
-   if(inB)bgS[k]=Math.min(t,bgS[k]+dt);cdS[k]=-1;on[k]=t-bgS[k]>=SCN_AGE?1:0;continue}
+   if(inZ)bgS[k]=Math.min(t,bgS[k]+dt);cdS[k]=-1;on[k]=t-bgS[k]>=SCN_AGE?1:0;continue}
   on[k]=0;
   e=cdS[k]>=0?Math.abs(d[i]-cd[j])+Math.abs(d[i+1]-cd[j+1])+Math.abs(d[i+2]-cd[j+2]):999;
   if(e<=SCN_TOL){
-   if(inB)cdS[k]=Math.min(t,cdS[k]+dt);
+   if(inZ)cdS[k]=Math.min(t,cdS[k]+dt);
    else if(t-cdS[k]>=SCN_NEW){bg[j]=cd[j];bg[j+1]=cd[j+1];bg[j+2]=cd[j+2];bgS[k]=cdS[k];cdS[k]=-1;on[k]=1}}
   else{cd[j]=d[i];cd[j+1]=d[i+1];cd[j+2]=d[i+2];cdS[k]=t}}}
 // Clears the memory inside a box: whatever is there now starts out as "not scenery".
@@ -610,7 +648,7 @@ function bodyFrame(d,x0,y0,x1,y1){
  BR={x0:x0,y0:y0,x1:x1,y1:y1,w:w};
  for(x=0;x<=w;x++)bodyII[x]=0;
  for(y=0;y<h;y++){var row=0,o=(y+1)*S,u=y*S,src=(y+y0)*SW+x0;bodyII[o]=0;
-  for(x=0;x<w;x++){var k=src+x,i=k*4,v=W[BINLUT[((d[i]>>3)<<10)|((d[i+1]>>3)<<5)|(d[i+2]>>3)]];if(on&&on[k])v>>=3;bodyMap[k]=v;row+=v;bodyII[o+x+1]=bodyII[u+x+1]+row}}}
+  for(x=0;x<w;x++){var k=src+x,i=k*4,v=W[BINLUT[((EXPO[d[i]]>>3)<<10)|((EXPO[d[i+1]]>>3)<<5)|(EXPO[d[i+2]]>>3)]];if(on&&on[k])v>>=3;bodyMap[k]=v;row+=v;bodyII[o+x+1]=bodyII[u+x+1]+row}}}
 function boxSum(x0,y0,x1,y1){   // inclusive pixel box, clamped to the scored area
  x0=Math.max(BR.x0,Math.round(x0));y0=Math.max(BR.y0,Math.round(y0));x1=Math.min(BR.x1,Math.round(x1));y1=Math.min(BR.y1,Math.round(y1));
  if(x1<x0||y1<y0)return{s:0,a:0};
@@ -671,22 +709,70 @@ function trimRegion(res,px,py){
  while(x0>b.x0&&cols[x0-1-b.x0]>=cr)x0--;while(x1<b.x1&&cols[x1+1-b.x0]>=cr)x1++;
  n=0;for(y=b.y0;y<=b.y1;y++)for(x=b.x0;x<=b.x1;x++){k=y*SW+x;if(m[k]){if(x<x0||x>x1||y<y0||y>y1)m[k]=0;else n++}}
  res.n=n;res.box={x0:x0,y0:y0,x1:x1,y1:y1}}
-function markBody(px,py){
+// Picks the shirt around a tap. A fixed color tolerance either stops short (folds and shading make parts of a shirt
+// darker) or spills into a wall of a similar color. Instead the shirt is grown one tolerance step at a time, from the
+// tap outward, always taking the closest-colored pixel next to it (lighter grain smoothed out first, and tint
+// differences, like a warm tan wall vs a neutral gray shirt, counted more than brightness, which shading changes).
+// A shirt fills in and then stops growing for a while, until the tolerance gets loose enough to break through its
+// edge into the background, which makes the picked area jump. The most stable point before such a jump is your shirt.
+function pickShirt(d,px,py){
+ var N=SW*SH,R=new Float32Array(N),G=new Float32Array(N),B=new Float32Array(N),x,y,k,i;
+ for(y=0;y<SH;y++)for(x=0;x<SW;x++){var r=0,g=0,b=0,n=0;
+  for(var yy=Math.max(0,y-1);yy<=Math.min(SH-1,y+1);yy++)for(var xx=Math.max(0,x-1);xx<=Math.min(SW-1,x+1);xx++){i=(yy*SW+xx)*4;r+=d[i];g+=d[i+1];b+=d[i+2];n++}
+  k=y*SW+x;R[k]=r/n;G[k]=g/n;B[k]=b/n}
+ var rs=[],gs=[],bs=[];for(y=Math.max(0,py-2);y<=Math.min(SH-1,py+2);y++)for(x=Math.max(0,px-2);x<=Math.min(SW-1,px+2);x++){k=y*SW+x;rs.push(R[k]);gs.push(G[k]);bs.push(B[k])}
+ var med=function(a){a=a.slice().sort(function(p,q){return p-q});return a[a.length>>1]},cr=med(rs),cg=med(gs),cb=med(bs);
+ var cL=(cr+cg+cb)/3,cA=cr-cb,cB=cg-(cr+cb)/2;
+ var dist=function(k){return Math.min(255,Math.round(Math.abs((R[k]+G[k]+B[k])/3-cL)+1.6*(Math.abs(R[k]-B[k]-cA)+Math.abs(G[k]-(R[k]+B[k])/2-cB))))};
+ var MAXL=200,cap=Math.round(0.2*N),join=new Uint8Array(N).fill(255),seen=new Uint8Array(N),bk=[],cum=new Float64Array(MAXL+2),bb=[],n=0,L,x0=SW,x1=0,y0=SH,y1=0,stopL=MAXL+1;
+ for(L=0;L<=MAXL;L++)bk.push([]);
+ var s0=py*SW+px;bk[Math.min(MAXL,dist(s0))].push(s0);seen[s0]=1;
+ for(L=0;L<=MAXL&&stopL>MAXL;L++){var q=bk[L];
+  while(q.length){k=q.pop();join[k]=L;n++;x=k%SW;y=(k/SW)|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+   if(n>=cap){stopL=L;break}
+   var nb=[x>0?k-1:-1,x<SW-1?k+1:-1,y>0?k-SW:-1,y<SH-1?k+SW:-1];
+   for(i=0;i<4;i++){var j=nb[i];if(j<0||seen[j])continue;seen[j]=1;var dj=Math.max(L,dist(j));if(dj<=MAXL)bk[dj].push(j)}}
+  cum[L]=n;bb[L]={x0:x0,y0:y0,x1:x1,y1:y1}}
+ var last=Math.min(L-1,MAXL);for(L=last+1;L<=MAXL+1;L++)cum[L]=Infinity;   // grew past the cap: treat as "spilled everywhere"
+ // stability of the picked area at each tolerance step: how much it grows from a bit tighter to a bit looser
+ var D=5,minA=Math.max(40,0.0008*N),qs=[],bq=1e9,best=-1;
+ for(L=4;L<=Math.min(last,MAXL-D);L++){var a=cum[L],b2=bb[L];
+  if(a<minA||a>0.12*N||b2.x1-b2.x0+1>0.45*SW||b2.y1-b2.y0+1>0.6*SH)continue;   // too small, or too big to be a shirt
+  var q=(cum[L+D]-cum[Math.max(0,L-D)])/a;qs.push([L,q]);if(q<bq)bq=q}
+ if(!qs.length)return null;
+ // the most stable step wins; if a looser step is about as stable (a shirt filling in its shaded folds), and it is
+ // still clearly short of spilling over, take that one so the whole shirt is picked
+ qs.forEach(function(e){if(e[1]<=bq+0.02&&(best<0||e[0]>best&&cum[e[0]+D]<Infinity&&cum[e[0]]<=1.6*cum[best]))best=e[0]});
+ bq=qs.filter(function(e){return e[0]===best})[0][1];
+ var mask=new Uint8Array(N);n=0;for(k=0;k<N;k++)if(join[k]<=best){mask[k]=1;n++}
+ return{n:n,mask:mask,box:bb[best],level:best,stab:bq}}
+// rect (optional): a box you dragged around your shirt, in analysis pixels. Then that box is your shirt, no guessing.
+function markBody(px,py,rect){
+ if(rect){px=Math.round((rect.x0+rect.x1)/2);py=Math.round((rect.y0+rect.y1)/2)}
  px=Math.max(0,Math.min(SW-1,px));py=Math.max(0,Math.min(SH-1,py));
  var d=sctx.getImageData(0,0,SW,SH).data,N=SW*SH,rs=[],gs=[],bs=[],x,y,i,k,res=null;
  for(y=Math.max(0,py-4);y<=Math.min(SH-1,py+4);y++)for(x=Math.max(0,px-4);x<=Math.min(SW-1,px+4);x++){i=(y*SW+x)*4;rs.push(d[i]);gs.push(d[i+1]);bs.push(d[i+2])}
  var med=function(a){a=a.slice().sort(function(p,q){return p-q});return a[a.length>>1]},c=[med(rs),med(gs),med(bs)],sp=0;
  for(k=0;k<rs.length;k++)sp+=Math.abs(rs[k]-c[0])+Math.abs(gs[k]-c[1])+Math.abs(bs[k]-c[2]);
  var T=Math.min(90,Math.max(40,3*sp/rs.length+30));
- for(k=0;k<5;k++){res=growColor(d,px,py,c,T,0.15*N);if(!res.over)break;T*=0.7;res=null}
- if(!res)return null;
- trimRegion(res,px,py);
+ var skip=null;
+ if(rect){   // your box: the middle of it is shirt; its edges may be a bit of background, so they're left out of both
+  var rx0=Math.max(0,Math.round(rect.x0)),rx1=Math.min(SW-1,Math.round(rect.x1)),ry0=Math.max(0,Math.round(rect.y0)),ry1=Math.min(SH-1,Math.round(rect.y1));
+  if(rx1-rx0<3||ry1-ry0<3)return null;
+  var mw=Math.round(0.15*(rx1-rx0)),mh=Math.round(0.12*(ry1-ry0)),mk=new Uint8Array(N),nn=0;skip={x0:rx0,y0:ry0,x1:rx1,y1:ry1};
+  for(y=ry0+mh;y<=ry1-mh;y++)for(x=rx0+mw;x<=rx1-mw;x++){mk[y*SW+x]=1;nn++}
+  res={n:nn,mask:mk,box:{x0:rx0,y0:ry0,x1:rx1,y1:ry1},stab:0}}
+ else{
+  res=pickShirt(d,px,py);
+  if(!res)for(k=0;k<5;k++){res=growColor(d,px,py,c,T,0.15*N);if(!res.over)break;T*=0.7;res=null}
+  if(!res)return null;
+  trimRegion(res,px,py)}
  var bx=res.box,w=bx.x1-bx.x0+1,h=bx.y1-bx.y0+1;
- if(res.n<Math.max(40,0.0008*N)||w>0.45*SW||h>0.6*SH||w<4||h<4)return null;
+ if(!rect&&(res.n<Math.max(40,0.0008*N)||w>0.45*SW||h>0.6*SH||w<4||h<4))return null;
  // colors on the shirt vs colors everywhere else (leaving a margin around you out of the background sample)
  var fg=new Float32Array(NB),bg=new Float32Array(NB),near=new Float32Array(NB),mx0=bx.x0-0.6*w,mx1=bx.x1+0.6*w,my0=bx.y0-0.8*h,my1=bx.y1+1.2*h;
  for(y=0;y<SH;y++)for(x=0;x<SW;x++){k=y*SW+x;var bn=binOf(d,k*4);
-  if(res.mask[k]){var i4=k*4;fgAdd(fg,d[i4],d[i4+1],d[i4+2],1)}else if(x<mx0||x>mx1||y<my0||y>my1)bg[bn]++;
+  if(res.mask[k]){var i4=k*4;fgAdd(fg,d[i4],d[i4+1],d[i4+2],1)}else if(skip&&x>=skip.x0&&x<=skip.x1&&y>=skip.y0&&y<=skip.y1)continue;else if(x<mx0||x>mx1||y<my0||y>my1)bg[bn]++;
   else{var j4=k*4;if(Math.abs(d[j4]-c[0])+Math.abs(d[j4+1]-c[1])+Math.abs(d[j4+2]-c[2])>T)near[bn]++}}
  // The rest of you (pants, head, arms) right around the shirt counts as "not shirt" too, and strongly: in a bright
  // gym hardly anything else is as dark as your pants, so without this a gray shirt's box would slide down onto them.
@@ -694,7 +780,12 @@ function markBody(px,py){
  fg=smoothHist(fg);bg=smoothHist(bg);normHist(fg);normHist(bg);
  var P={fg0:fg,fgA:Float32Array.from(fg),bg:bg,w:w,h:h,s:1,cx:(bx.x0+bx.x1)/2,cy:(bx.y0+bx.y1)/2,vx:0,vy:0,
   markT:video.currentTime,started:false,lost:false,seenT:0,t:null,n:0,conf:1,sc:0.5,cand:null,alt:null,altN:0};
- P.home={cx:P.cx,cy:P.cy};P.home0={cx:P.cx,cy:P.cy};
+ P.home={cx:P.cx,cy:P.cy};P.home0={cx:P.cx,cy:P.cy};P.gain=1;setExpo(1);expoRef(P,d,1);P.ex0=P.ex;
+ // unsure: the pick never settled (shirt and background too alike); the picked area is shown so you can check it
+ P.unsure=!rect&&res.stab!=null&&res.stab>0.3;P.byBox=!!rect;
+ var mc=document.createElement('canvas');mc.width=SW;mc.height=SH;var mx=mc.getContext('2d'),im=mx.createImageData(SW,SH);
+ for(k=0;k<N;k++)if(res.mask[k]){im.data[k*4]=74;im.data[k*4+1]=163;im.data[k*4+2]=255;im.data[k*4+3]=120}
+ mx.putImageData(im,0,0);P.maskC=mc;
  bodyWeights(P);
  person=P;bodyFrame(d,0,0,SW-1,SH-1);
  var a=boxSum(bx.x0,bx.y0,bx.x1,bx.y1);P.m0=Math.max(0.2,a.s/a.a/255);   // how "shirt-like" your shirt looked at the click
@@ -702,10 +793,12 @@ function markBody(px,py){
  return P}
 function setBodyBox(P){var hw=P.w*P.s/2,hh=P.h*P.s/2;P.box={x0:P.cx-hw,y0:P.cy-hh,x1:P.cx+hw,y1:P.cy+hh}}
 // Puts the tracker back where you clicked, for a fresh analysis.
-function resetBody(P){if(P.home0)P.home={cx:P.home0.cx,cy:P.home0.cy};P.cx=P.home.cx;P.cy=P.home.cy;P.s=1;P.vx=P.vy=0;P.fgA=Float32Array.from(P.fg0);bodyWeights(P);P.started=false;P.lost=false;P.t=null;P.n=0;P.conf=1;P.cand=null;P.alt=null;P.altN=0;setBodyBox(P)}
+function resetBody(P){P.gain=1;setExpo(1);if(app!=='live'||P.ex)P.ex=P.ex0;   // uploads restart from the marking frame
+ if(P.home0)P.home={cx:P.home0.cx,cy:P.home0.cy};P.cx=P.home.cx;P.cy=P.home.cy;P.s=1;P.vx=P.vy=0;P.fgA=Float32Array.from(P.fg0);bodyWeights(P);P.started=false;P.lost=false;P.t=null;P.n=0;P.conf=1;P.cand=null;P.alt=null;P.altN=0;setBodyBox(P)}
 function trackBody(d,t){
  if(!person)return;
  var P=person;
+ expoUpdate(P,d);
  if(!P.started){P.started=true;P.t=t;P.cand=null;P.alt=null;P.altN=0;
   // analysis starting on the frame you clicked: you are exactly where you clicked. Otherwise find you first.
   if(Math.abs(t-P.markT)<0.15){P.lost=false;P.seenT=t}else{P.lost=true;P.seenT=t-3}
@@ -715,7 +808,7 @@ function trackBody(d,t){
    if(h0&&h0.mi>=0.5*P.m0&&h0.mo<=0.45*h0.mi&&h0.full<=1){P.lost=false;P.seenT=t;setBodyBox(P);scnForget(P.box,app==='live'?performance.now()/1000:t)}}
   P.moveT=t}
  if(!P.lost&&prevD&&prevD.length===d.length&&boxMoving(d,prevD,P.box))P.moveT=t;
- scnUpdate(d,app==='live'?performance.now()/1000:t,!P.lost&&(t-P.moveT<1.5||P.conf>0.8)?P.box:null);scnUse=true;
+ var guard=!P.lost&&(t-P.moveT<1.5||P.conf>0.8);scnUpdate(d,app==='live'?performance.now()/1000:t,guard?P.box:null,guard?bodyOutline(P.box):null);scnUse=true;
  var dt=Math.max(0.001,Math.min(0.5,t-P.t));P.t=t;P.n++;
  var w=P.w*P.s,h=P.h*P.s,b,lockAt=null;
  if(!P.lost){
@@ -744,8 +837,16 @@ function trackBody(d,t){
   // slowly learn how the shirt looks now (lighting, turning), but always stay 70% anchored to the click
   if(!jump&&P.conf>0.6&&P.n%5===0){
    var h2=new Float32Array(NB),x,y,x0=Math.max(0,Math.round(P.cx-w/2)),x1=Math.min(SW-1,Math.round(P.cx+w/2)),y0=Math.max(0,Math.round(P.cy-h/2)),y1=Math.min(SH-1,Math.round(P.cy+h/2));
-   for(y=y0;y<=y1;y++)for(x=x0;x<=x1;x++){var k=y*SW+x;if(x>=BR.x0&&x<=BR.x1&&y>=BR.y0&&y<=BR.y1&&bodyMap[k]>140)fgAdd(h2,d[k*4],d[k*4+1],d[k*4+2],1)}
+   for(y=y0;y<=y1;y++)for(x=x0;x<=x1;x++){var k=y*SW+x;if(x>=BR.x0&&x<=BR.x1&&y>=BR.y0&&y<=BR.y1&&bodyMap[k]>140)fgAdd(h2,EXPO[d[k*4]],EXPO[d[k*4+1]],EXPO[d[k*4+2]],1)}
    h2=smoothHist(h2);normHist(h2);for(var q=0;q<NB;q++)P.fgA[q]=P.fgA[q]*0.9+h2[q]*0.1;bodyWeights(P)}
+  // A few times a second, also try much bigger and smaller boxes around you: walking toward the camera you can grow
+  // faster than the frame-to-frame search keeps up with, and the box would end up on one corner of your shirt.
+  if(!jump&&P.n%6===3){
+   var S2=[P.s*0.75,P.s*1.3,P.s*1.7].filter(function(v){return v>=0.3&&v<=1.8}),wB=P.w*P.s*1.7,hB=P.h*P.s*1.7;
+   var rx2=Math.max(6,0.6*wB),ry2=Math.max(6,0.5*hB),mx2=rx2+0.85*wB*1.1+2,my2=ry2+0.75*hB*1.1+2;
+   bodyFrame(d,P.cx-mx2,P.cy-my2,P.cx+mx2,P.cy+my2);
+   var g2=S2.length?searchBody(P,P.cx,P.cy,rx2,ry2,S2,0.04,3):null;
+   if(g2&&g2.raw>P.sc+0.05&&g2.mi>=0.5*P.m0&&g2.full<=1){P.cx=g2.x;P.cy=g2.y;P.s=g2.s;P.sc=g2.raw;P.conf=g2.mi/P.m0;w=P.w*P.s;h=P.h*P.s}}
   // Every second (twice a second if the match is only so-so), check the whole picture: if you're clearly somewhere else
   // (it latched onto the wrong thing), move there after two checks agree.
   if(!jump&&P.n%(P.conf<0.7?15:30)===0){
@@ -763,6 +864,8 @@ function trackBody(d,t){
  bodyZone=z&&(z.x1-z.x0)*(z.y1-z.y0)<0.7*SW*SH?z:null;scnUse=false}
 // The area around the shirt that is you: head above it, arms out to the sides and overhead, legs and shoes below.
 // Padded by a ball width so a ball held at your fingertips is still inside it.
+// Roughly where the rest of you is: head above the shirt, arms to the sides, legs below.
+function bodyOutline(b){var w=b.x1-b.x0+1,h=b.y1-b.y0+1;return{x0:b.x0-0.45*w,x1:b.x1+0.45*w,y0:b.y0-0.7*h,y1:b.y1+1.4*h}}
 function zoneOf(b){var w=b.x1-b.x0+1,h=b.y1-b.y0+1,m=col?1.5*(col.R0||col.R):4;return{x0:b.x0-0.8*w-m,x1:b.x1+0.8*w+m,y0:b.y0-1.1*h-m,y1:b.y1+1.7*h+m}}
 // Returns every round, ball-colored candidate in the frame (not just one), so step() can follow several and pick the ball.
 function detect(){
@@ -941,6 +1044,8 @@ function drawIn(){
   ctx.lineWidth=2;ctx.strokeStyle=lostNow?'#9a968c':'#4aa3ff';ctx.strokeRect(pb.x0*sx,pb.y0*sy,(pb.x1-pb.x0)*sx,(pb.y1-pb.y0)*sy);
   if(bodyZone){ctx.lineWidth=1.5;ctx.setLineDash([4,4]);ctx.strokeRect(bodyZone.x0*sx,bodyZone.y0*sy,(bodyZone.x1-bodyZone.x0)*sx,(bodyZone.y1-bodyZone.y0)*sy);ctx.setLineDash([])}
   if(lostNow){ctx.font='600 16px system-ui,sans-serif';ctx.fillStyle='#ffffff';ctx.fillText('Looking for you…',pb.x0*sx,Math.max(18,pb.y0*sy-6))}}
+ if(person&&person.maskC&&!running&&screen==='setup'){ctx.imageSmoothingEnabled=false;ctx.drawImage(person.maskC,0,0,W,H);ctx.imageSmoothingEnabled=true}
+ if(drag&&drag.moved){ctx.strokeStyle='#4aa3ff';ctx.lineWidth=2.5;ctx.setLineDash([7,5]);ctx.strokeRect(Math.min(drag.x0,drag.x1)*W,Math.min(drag.y0,drag.y1)*H,Math.abs(drag.x1-drag.x0)*W,Math.abs(drag.y1-drag.y0)*H);ctx.setLineDash([]);ctx.fillStyle='rgba(74,163,255,.15)';ctx.fillRect(Math.min(drag.x0,drag.x1)*W,Math.min(drag.y0,drag.y1)*H,Math.abs(drag.x1-drag.x0)*W,Math.abs(drag.y1-drag.y0)*H)}
  drawShots(ctx,W,H,running?lastFive:isOn);   // while tracking: the 5 most recent shots; results: the ones switched on
  line(trail,'#ffffff',2,0.9);
  if(last&&lost<3){ctx.strokeStyle='#ff8a3d';ctx.lineWidth=3;ctx.beginPath();ctx.arc(last.x*W,last.y*H,14,0,7);ctx.stroke()}
@@ -1071,7 +1176,7 @@ function hoopCheck(now,force){
 function moveAll(dx,dy,sr){
  sr=sr||1;rim.cx+=dx/SW;rim.y+=dy/SH;rim.hw*=sr;
  if(person){person.cx+=dx;person.cy+=dy;person.home.cx+=dx;person.home.cy+=dy;setBodyBox(person);if(bodyZone)bodyZone=zoneOf(person.box)}
- scn=null;stat=null;
+ scn=null;stat=null;if(person)person.ex=null;
  if(running){prevD=null;tracks.forEach(function(tr){tr.x+=dx/SW;tr.y+=dy/SH;tr.path.forEach(function(q){q.x+=dx/SW;q.y+=dy/SH})});
   trail.forEach(function(q){q.x+=dx/SW;q.y+=dy/SH});curPre.forEach(function(q){q.x+=dx/SW;q.y+=dy/SH});if(last){last.x+=dx/SW;last.y+=dy/SH}}
  if(Math.hypot(dx,dy)>=3||Math.abs(sr-1)>0.03)hoop.moved=performance.now()}
@@ -1202,7 +1307,7 @@ async function prepFast(ix){
  fastRot=best;drawRot(fr,best);fr.close();
  var c2=calibrate(ballClick.px,ballClick.py);if(floodBall(ballClick.px,ballClick.py,c2))col=c2;else buildLut(col);
  if(bodyClick&&person){var f2=await frameAt(ix,bodyClick.t);
-  if(f2){drawRot(f2,fastRot);f2.close();var me=markBody(bodyClick.px,bodyClick.py);if(me){me.markT=bodyClick.t;person=me}}}
+  if(f2){drawRot(f2,fastRot);f2.close();var me=markBody(bodyClick.px,bodyClick.py,bodyClick.rect);if(me){me.markT=bodyClick.t;person=me}}}
  return true}
 function progress(t){
  var now=performance.now();if(now-uiT<150)return;uiT=now;
