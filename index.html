@@ -646,6 +646,11 @@ function scnUpdate(d,t,box,zone){
    if(inZ)cdS[k]=Math.min(t,cdS[k]+dt);
    else if(t-cdS[k]>=SCN_NEW){bg[j]=cd[j];bg[j+1]=cd[j+1];bg[j+2]=cd[j+2];bgS[k]=cdS[k];cdS[k]=-1;on[k]=1}}
   else{cd[j]=d[i];cd[j+1]=d[i+1];cd[j+2]=d[i+2];cdS[k]=t}}}
+// When tracking starts right where you marked your shirt, everything away from you is the gym itself: it counts as
+// scenery from the first frame instead of after a second and a half of not moving. In a gym full of light gray walls,
+// ceiling and floor glare, that's what keeps a light gray shirt from being confused with them early on.
+function scnPreage(d,b,now){var o=bodyOutline(b),w=o.x1-o.x0,h=o.y1-o.y0,x0=o.x0-0.25*w,x1=o.x1+0.25*w,y0=o.y0-0.15*h,y1=o.y1+0.15*h,x,y,k;
+ for(y=0;y<SH;y++)for(x=0;x<SW;x++){if(x>=x0&&x<=x1&&y>=y0&&y<=y1)continue;k=y*SW+x;var i=k*4,j=k*3;scn.bg[j]=d[i];scn.bg[j+1]=d[i+1];scn.bg[j+2]=d[i+2];scn.bgS[k]=now-SCN_AGE-0.01;scn.cdS[k]=-1;scn.on[k]=1}}   // what's there now
 // Clears the memory inside a box: whatever is there now starts out as "not scenery".
 function scnForget(b,now){if(!scn)return;var x,y,w=b.x1-b.x0,h=b.y1-b.y0;
  for(y=Math.max(0,Math.floor(b.y0-0.25*h));y<=Math.min(SH-1,Math.ceil(b.y1+0.25*h));y++)for(x=Math.max(0,Math.floor(b.x0-0.25*w));x<=Math.min(SW-1,Math.ceil(b.x1+0.25*w));x++){var k=y*SW+x;scn.bgS[k]=now;scn.cdS[k]=-1;scn.on[k]=0}}
@@ -677,7 +682,7 @@ function scoreAt(P,X,Y,s){
  var hw=P.w*s/2,hh=P.h*s/2,a=boxSum(X-hw,Y-hh,X+hw,Y+hh);if(a.a<0.5*P.w*P.h*s*s)return null;   // mostly off-screen
  var o=boxSum(X-hw*1.5,Y-hh*1.4,X+hw*1.5,Y+hh*1.4),mi=a.s/a.a/255,mo=(o.s-a.s)/Math.max(1,o.a-a.a)/255;
  var sides=[boxSum(X-hw*1.5,Y-hh,X-hw-1,Y+hh),boxSum(X+hw+1,Y-hh,X+hw*1.5,Y+hh),boxSum(X-hw,Y-hh*1.4,X+hw,Y-hh-1),boxSum(X-hw,Y+hh+1,X+hw,Y+hh*1.4)],full=0,k;
- for(k=0;k<4;k++){var sd=sides[k];if(sd.a&&sd.s/sd.a/255>0.5*mi)full++}
+ for(k=0;k<4;k++){var sd=sides[k];if(!sd.a||sd.s/sd.a/255>0.5*mi)full++}   // cut off by the picture's edge: can't tell, so it counts
  return{mi:mi,mo:mo,full:full,sc:mi-0.5*mo-0.25*Math.max(0,full-1)}}
 // Coarse grid first (a few samples per shirt width, so it can't step over you), then a pixel-fine search around
 // the best few spots. distW is how much being far from (cx,cy) is penalized.
@@ -850,7 +855,7 @@ function markBody(px,py,rect){
  return P}
 function setBodyBox(P){var hw=P.w*P.s/2,hh=P.h*P.s/2;P.box={x0:P.cx-hw,y0:P.cy-hh,x1:P.cx+hw,y1:P.cy+hh}}
 // Puts the tracker back where you clicked, for a fresh analysis.
-function resetBody(P){P.gain=1;setExpo(1);if(app!=='live'||P.ex)P.ex=P.ex0;   // uploads restart from the marking frame
+function resetBody(P){P.anchored=false;P.preage=false;P.gain=1;setExpo(1);if(app!=='live'||P.ex)P.ex=P.ex0;   // uploads restart from the marking frame
  if(P.home0)P.home={cx:P.home0.cx,cy:P.home0.cy};P.cx=P.home.cx;P.cy=P.home.cy;P.s=1;P.vx=P.vy=0;P.fgA=Float32Array.from(P.fg0);bodyWeights(P);P.started=false;P.lost=false;P.t=null;P.n=0;P.conf=1;P.cand=null;P.alt=null;P.altN=0;setBodyBox(P)}
 function trackBody(d,t){
  if(!person)return;
@@ -858,14 +863,19 @@ function trackBody(d,t){
  expoUpdate(P,d);
  if(!P.started){P.started=true;P.t=t;P.cand=null;P.alt=null;P.altN=0;
   // analysis starting on the frame you clicked: you are exactly where you clicked. Otherwise find you first.
-  if(Math.abs(t-P.markT)<0.15){P.lost=false;P.seenT=t}else{P.lost=true;P.seenT=t-3}
+  if(Math.abs(t-P.markT)<0.15){P.lost=false;P.seenT=t;P.preage=true;P.anchored=true}else{P.lost=true;P.seenT=t-3}
   // If you're standing where your shirt was marked, start there rather than searching the whole picture
   // (a same-colored thing elsewhere could otherwise be grabbed before it's known to be scenery).
   if(P.lost){bodyFrame(d,0,0,SW-1,SH-1);var h0=scoreAt(P,P.home.cx,P.home.cy,1);
-   if(h0&&h0.mi>=0.5*P.m0&&h0.mo<=0.45*h0.mi&&h0.full<=1){P.lost=false;P.seenT=t;setBodyBox(P);scnForget(P.box,app==='live'?performance.now()/1000:t)}}
+   if(h0&&h0.mi>=0.5*P.m0&&h0.mo<=0.45*h0.mi&&h0.full<=1){P.lost=false;P.seenT=t;setBodyBox(P);scnForget(P.box,app==='live'?performance.now()/1000:t);P.preage=true}}
   P.moveT=t}
+ // Analysis started before the frame you marked: when it gets there, you are exactly where you marked, whatever the
+ // tracker thought until then. Snap back, and learn everything else as scenery from here.
+ if(P.markT>0&&!P.anchored&&P.started&&t>=P.markT-0.02&&t-P.markT<0.5&&app!=='live'){P.anchored=true;
+  P.cx=P.home0.cx;P.cy=P.home0.cy;P.s=1;P.vx=P.vy=0;P.lost=false;P.seenT=t;P.conf=1;P.cand=null;P.alt=null;P.altN=0;setBodyBox(P);P.preage=true;P.moveT=t}
  if(!P.lost&&prevD&&prevD.length===d.length&&boxMoving(d,prevD,P.box))P.moveT=t;
  var guard=!P.lost&&(t-P.moveT<1.5||P.conf>0.8);scnUpdate(d,app==='live'?performance.now()/1000:t,guard?P.box:null,guard?bodyOutline(P.box):null);scnUse=true;
+ if(P.preage&&scn){P.preage=false;scnPreage(d,P.box,app==='live'?performance.now()/1000:t)}
  var dt=Math.max(0.001,Math.min(0.5,t-P.t));P.t=t;P.n++;
  var w=P.w*P.s,h=P.h*P.s,b,lockAt=null;
  if(!P.lost){
@@ -900,16 +910,19 @@ function trackBody(d,t){
   // faster than the frame-to-frame search keeps up with, and the box would end up on one corner of your shirt.
   if(!jump&&P.n%6===3){
    var S2=[P.s*0.75,P.s*1.3,P.s*1.7].filter(function(v){return v>=0.3&&v<=1.8}),wB=P.w*P.s*1.7,hB=P.h*P.s*1.7;
-   var rx2=Math.max(6,0.6*wB),ry2=Math.max(6,0.5*hB),mx2=rx2+0.85*wB*1.1+2,my2=ry2+0.75*hB*1.1+2;
+   var rx2=Math.max(2,0.2*P.w*P.s),ry2=Math.max(2,0.2*P.h*P.s),mx2=rx2+0.85*wB*1.1+2,my2=ry2+0.75*hB*1.1+2;
    bodyFrame(d,P.cx-mx2,P.cy-my2,P.cx+mx2,P.cy+my2);
    var g2=S2.length?searchBody(P,P.cx,P.cy,rx2,ry2,S2,0.04,3):null;
    if(g2&&g2.raw>P.sc+0.05&&g2.mi>=0.5*P.m0&&g2.full<=1){P.cx=g2.x;P.cy=g2.y;P.s=g2.s;P.sc=g2.raw;P.conf=g2.mi/P.m0;w=P.w*P.s;h=P.h*P.s}}
   // Every second (twice a second if the match is only so-so), check the whole picture: if you're clearly somewhere else
   // (it latched onto the wrong thing), move there after two checks agree.
-  if(!jump&&P.n%(P.conf<0.7?15:30)===0){
+  if(!jump&&P.n%(P.conf<0.7||t-P.moveT>2?15:30)===0){
    bodyFrame(d,0,0,SW-1,SH-1);
    var g=searchBody(P,P.cx,P.cy,SW,SH,LOST_SCALES,0);
-   if(strongMatch(P,g)&&g.raw>P.sc+0.12&&Math.hypot(g.x-P.cx,g.y-P.cy)>Math.max(w,h)){
+   var gw=P.w*(g?g.s:1),gh=P.h*(g?g.s:1);
+   // the box hasn't seen any movement for 2 seconds: if something shirt-like is moving elsewhere, that's more likely you
+   var stuck=t-P.moveT>2;
+   if(strongMatch(P,g)&&g.raw>(stuck?Math.min(P.sc+0.12,0.75*P.sc):P.sc+0.12)&&Math.hypot(g.x-P.cx,g.y-P.cy)>Math.max(w,h)&&prevD&&prevD.length===d.length&&boxMoving(d,prevD,{x0:g.x-gw/2,y0:g.y-gh/2,x1:g.x+gw/2,y1:g.y+gh/2})){
     if(P.alt&&Math.hypot(g.x-P.alt.x,g.y-P.alt.y)<Math.max(w,h))P.altN++;else P.altN=1;
     P.alt={x:g.x,y:g.y};
     if(P.altN>=2){P.cx=g.x;P.cy=g.y;P.s=g.s;P.vx=P.vy=0;P.conf=g.mi/P.m0;P.sc=g.raw;P.altN=0;P.alt=null}}
