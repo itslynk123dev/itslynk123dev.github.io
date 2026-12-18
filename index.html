@@ -17,6 +17,16 @@ main{max-width:1000px;margin:0 auto;padding:20px 16px 40px}
 header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 h1{font:700 28px/1.1 "Barlow Condensed","Arial Narrow",sans-serif;margin:0 0 4px;letter-spacing:.01em}
 p.sub{margin:0 0 16px;color:var(--mute)}
+.tally{display:grid;grid-template-columns:1fr 1fr 1fr 1.7fr;gap:8px;margin:0 0 10px}
+.tally>div{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 12px;display:flex;align-items:baseline;gap:8px;min-width:0}
+.tally b{font:700 34px/1 "Barlow Condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums}
+.tally span{color:var(--mute);font-size:13px}
+#tMk{color:var(--make)}#tMs{color:var(--miss)}
+#tLastBox{align-items:center;font-weight:700;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tLastBox.mk{color:var(--make);border-color:var(--make)}#tLastBox.ms{color:var(--miss);border-color:var(--miss)}
+@keyframes pop{0%{transform:scale(1.12)}100%{transform:none}}.pop{animation:pop .5s ease-out}
+#tLastBox span{color:inherit;font-size:inherit}
+@media (max-width:560px){.tally{grid-template-columns:1fr 1fr 1fr}#tLastBox{grid-column:1/-1}.tally>div:not(#tLastBox){flex-direction:column;align-items:flex-start;gap:2px;padding:6px 10px}.tally b{font-size:28px}}
 .stage{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;position:relative}
 canvas{display:block;width:auto;height:auto;max-width:100%;max-height:78vh;margin:0 auto;border-radius:6px;background:#000;cursor:crosshair}
 .hint{margin:10px 0;padding:8px 12px;border-left:4px solid var(--acc);background:var(--bg);font-weight:600}
@@ -115,6 +125,7 @@ body.rec main{padding-top:6px}body.rec header,body.rec .sub{display:none}body.re
 </div>
 </div>
 <div class="stage" id="stage">
+<div class="tally" id="tally" hidden aria-live="polite"><div><b id="tMk">0</b><span>Makes</span></div><div><b id="tMs">0</b><span>Misses</span></div><div><b id="tPct">–</b><span>Made</span></div><div id="tLastBox"><span id="tLast">No shots yet</span></div></div>
 <canvas id="cv" width="960" height="540" aria-label="Video with shot tracking overlay"></canvas>
 <div class="over" id="recOver" hidden><button class="stop big" id="stopRec">Stop recording</button></div>
 <div class="row" id="seekRow"><button id="prev" disabled aria-label="Back one frame">◀</button><input type="range" id="seek" min="0" max="1000" value="0" step="1" disabled aria-label="Video position"><button id="next" disabled aria-label="Forward one frame">▶</button><span id="tm">0:00.0 / 0:00.0</span></div>
@@ -160,6 +171,11 @@ body.rec main{padding-top:6px}body.rec header,body.rec .sub{display:none}body.re
 var cv=document.getElementById('cv'),ctx=cv.getContext('2d');
 var video=document.createElement('video');video.muted=true;video.playsInline=true;
 var sc=document.createElement('canvas'),sctx=sc.getContext('2d',{willReadFrequently:true});
+// Reading a frame out of the video is the slowest single step (several ms each time). Each analyzed frame is read once,
+// into this canvas at screen size; the screen, the tracker's small copy and the person check are all made from it.
+var BC=document.createElement('canvas'),BX=BC.getContext('2d'),bcT=null;
+function baseFrame(){var w=cv.width,h=cv.height;if(BC.width!==w||BC.height!==h){BC.width=w;BC.height=h}BX.drawImage(video,0,0,w,h);bcT=frameT;return BC}
+function baseFresh(W){return running&&!fastMode&&bcT===frameT&&BC.width===W}
 var SW=320,SH=180;
 var $=function(id){return document.getElementById(id)};
 var hint=$('hint'),goB=$('go'),recB=$('recB'),setupB=$('setup'),mRimB=$('mRim'),mBallB=$('mBall'),mBodyB=$('mBody');
@@ -192,7 +208,7 @@ function goWord(){return app==='live'?'Start recording':app==='watch'?'Start tra
 // rec (live) -> results
 function show(s){screen=s;var L=app==='live';document.body.classList.toggle('rec',s==='rec');
  $('scrHome').hidden=s!=='home';$('scrUpload').hidden=s!=='upload';$('scrStart').hidden=s!=='start';
- var work=s==='setup'||s==='run'||s==='rec'||s==='results';$('scrWork').hidden=!work;
+ var work=s==='setup'||s==='run'||s==='rec'||s==='results';$('scrWork').hidden=!work;$('tally').hidden=!(s==='run'&&!L);
  $('setupBox').hidden=$('setupTip').hidden=s!=='setup';$('stage').hidden=L&&s==='results';$('recOver').hidden=s!=='rec';
  $('seekRow').hidden=L||s==='run';$('runBox').hidden=s!=='run';
  $('watchRow').hidden=app!=='watch'||(s!=='setup'&&s!=='run');$('fromHereL').hidden=s==='run';
@@ -722,8 +738,8 @@ function searchBody(P,cx,cy,rx,ry,scales,distW,nTop){
 // (undefined until then). Fast mode isn't real time, so it does the whole picture at once as before.
 var sweepCoarse=false;
 function sweepBands(){return app==='fast'?1:16}
-function sweepStep(P,d,kind,scales){
- var n=sweepBands(),sw=P.sw;if(!sw||sw.kind!==kind){sw=P.sw={kind:kind,k:0,best:null}}
+function sweepStep(P,d,kind,scales,nb){
+ var n=nb||sweepBands(),sw=P.sw;if(!sw||sw.kind!==kind){sw=P.sw={kind:kind,k:0,best:null}}
  var y0=sw.k*SH/n,y1=(sw.k+1)*SH/n,mar=0.75*P.h*Math.max.apply(null,scales)+2;
  bodyFrame(d,0,Math.max(0,y0-mar),SW-1,Math.min(SH-1,y1+mar));
  sweepCoarse=true;var r=searchBody(P,SW/2,(y0+y1)/2,SW/2,(y1-y0)/2,scales,0,3);sweepCoarse=false;
@@ -891,7 +907,7 @@ function markBody(px,py,rect){
  return P}
 function setBodyBox(P){var hw=P.w*P.s/2,hh=P.h*P.s/2;P.box={x0:P.cx-hw,y0:P.cy-hh,x1:P.cx+hw,y1:P.cy+hh}}
 // Puts the tracker back where you clicked, for a fresh analysis.
-function resetBody(P){pdClear();P.pdCand=null;P.ph0=0;P.phL=[];P.pdTrust=false;P.pdSeen=-1e9;P.anchored=false;P.preage=false;P.gain=1;setExpo(1);if(app!=='live'||P.ex)P.ex=P.ex0;   // uploads restart from the marking frame
+function resetBody(P){pdClear();P.pdCand=null;P.pdDropT=-1e9;P.ph0=0;P.phL=[];P.pdTrust=false;P.pdSeen=-1e9;P.anchored=false;P.preage=false;P.gain=1;setExpo(1);if(app!=='live'||P.ex)P.ex=P.ex0;   // uploads restart from the marking frame
  if(P.home0)P.home={cx:P.home0.cx,cy:P.home0.cy};P.cx=P.home.cx;P.cy=P.home.cy;P.s=1;P.vx=P.vy=0;P.fgA=Float32Array.from(P.fg0);bodyWeights(P);P.started=false;P.lost=false;P.t=null;P.n=0;P.conf=1;P.cand=null;P.alt=null;P.altN=0;setBodyBox(P)}
 // ---- Person check (AI) ----------------------------------------------------------------------------------------------
 // A small person detector (MediaPipe, SSD MobileNet v2) runs in a background worker, a few times a second, on its own
@@ -902,7 +918,7 @@ function resetBody(P){pdClear();P.pdCand=null;P.ph0=0;P.phL=[];P.pdTrust=false;P
 var PD_LIBS=['https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0','https://unpkg.com/@mediapipe/tasks-vision@1.4.0'];
 var PD_MODEL='https://storage.googleapis.com/mediapipe-models/object_detector/ssd_mobilenet_v2/float32/1/ssd_mobilenet_v2.tflite';
 var PD_WORKER=[
-"var exports={},module={exports:exports},od=null;",
+"var exports={},module={exports:exports},od=null,ce=console.error;console.error=function(m){if(/XNNPACK|Graph successfully|gl_context|OpenGL error/.test(String(m)))return;ce.apply(console,arguments)};",
 "async function get(u){var c=null;try{c=await caches.open('shot-tracker-pd-1')}catch(e){}",
 " if(c){var r=await c.match(u);if(r)return r.arrayBuffer()}",
 " var r2=await fetch(u);if(!r2.ok)throw new Error('HTTP '+r2.status+' '+u);var b=await r2.arrayBuffer();",
@@ -925,6 +941,7 @@ function pdInit(){
  if(pd.w||!pdOn()||typeof Worker==='undefined'||typeof createImageBitmap==='undefined')return;
  try{pd.w=new Worker(URL.createObjectURL(new Blob([PD_WORKER],{type:'text/javascript'})))}catch(e){pd.state='fail';pdStatus();return}
  pd.state='loading';pdStatus();
+ pd.w.onerror=function(){pd.state='fail';pd.busy=false;pd.job=null;pdStatus()};
  pd.w.onmessage=function(e){var m=e.data;
   if(m.ready){pd.state='ready';pdStatus();return}
   if(m.fail!=null){pd.state='fail';pdStatus();try{pd.w.terminate()}catch(x){}return}
@@ -941,17 +958,20 @@ function pdInit(){
 function pdClear(){pd.dets=[];pd.jobs=[];pd.gen=(pd.gen||0)+1;pd.seq=0}
 // Called once per analyzed frame with the frame's source (video element or decoded frame) before it's released.
 function pdGrab(src,rot,t){
- if(pd.state!=='ready'||pd.busy||!pdOn()||!running)return;
- var now=performance.now();if(app!=='fast'&&now-pd.last<100)return;
+ var now=performance.now();
+ if(pd.busy&&pd.job&&now-pd.last>3000){pd.busy=false;pd.job=null}   // a check that never came back: don't wait on it forever
+ if(pd.state!=='ready'||pd.busy||!pdOn()||!running)return;if(app!=='fast'&&now-pd.last<100)return;
  var k=640/Math.max(SW,SH),PW=Math.round(SW*k),PH=Math.round(SH*k),T=Math.min(PW,PH);
- if(!pd.C){pd.C=document.createElement('canvas');pd.X=pd.C.getContext('2d')}
- if(pd.C.width!==PW||pd.C.height!==PH){pd.C.width=PW;pd.C.height=PH}
+ if(!(!rot&&src===BC)){if(!pd.C){pd.C=document.createElement('canvas');pd.X=pd.C.getContext('2d')}
+  if(pd.C.width!==PW||pd.C.height!==PH){pd.C.width=PW;pd.C.height=PH}}
  pd.k=k;
  // what to look at: around where you are (zoomed in, finds you far away) every other time, else half of the picture
  var P=person,pc=P&&P.lost?(P.pdCand&&t-P.pdCand.t<1?P.pdCand:t-P.seenT<2?{x:P.cx,y:P.cy,s:P.s}:null):null,near=P&&P.started&&(!P.lost||pc),x,y,S,tiles=PW>=PH?[[0,0],[PW-T,0]]:[[0,0],[0,PH-T]],j=pd.seq++;
  if(near&&j%2===0){var cx0=pc?pc.x:P.cx,cy0=pc?pc.y:P.cy,sh=P.h*(pc?pc.s:P.s)*k;S=Math.max(96,Math.min(T,4.5*sh));x=cx0*k-S/2;y=cy0*k+sh-S/2}
  else{var tt=tiles[(near?j>>1:j)%2];x=tt[0];y=tt[1];S=T}
  x=Math.round(Math.max(0,Math.min(PW-S,x)));y=Math.round(Math.max(0,Math.min(PH-S,y)));S=Math.round(S);
+ if(!rot&&src===BC){var fx=BC.width/PW,fy=BC.height/PH;pd.busy=true;pd.last=now;var J0=pd.job={id:++pd.id,gen:pd.gen,t:t,x:x,y:y,S:S};
+  createImageBitmap(BC,Math.round(x*fx),Math.round(y*fy),Math.round(S*fx),Math.round(S*fy),{resizeWidth:320,resizeHeight:320}).then(function(b){if(pd.job!==J0){b.close();return}pd.w.postMessage({id:J0.id,img:b},[b])},function(){pd.busy=false;pd.job=null});return}
  var X=pd.X;X.save();
  if(rot===90){X.translate(PW,0);X.rotate(Math.PI/2);X.drawImage(src,0,0,PH,PW)}
  else if(rot===180){X.translate(PW,PH);X.rotate(Math.PI);X.drawImage(src,0,0,PW,PH)}
@@ -967,13 +987,29 @@ function pdLooked(x,y,t,win){var n=0;pd.jobs.forEach(function(o){if(o.t>=t-win&&
 // The detector is working on this video and has seen you at least once since tracking started: from then on it decides.
 function pdGate(P){return pd.state==='ready'&&pdOn()&&P.pdTrust&&pd.jobs.length>0}
 // Lost, with people in view: look for your shirt in the upper part of each person found (the most likely first).
-function pdLostSearch(P,d,t){var best=null,L=pd.dets.filter(function(o){return o.t>=t-0.5&&o.t<=t+0.05}).sort(function(a,b){return b.s-a.s}).slice(0,3);
+function pdLostSearch(P,d,t){var best=null,L=pd.dets.filter(function(o){return o.t>=t-0.35&&o.t<=t+0.05}).sort(function(a,b){return b.s-a.s}).slice(0,3);
  L.forEach(function(o){var w=o.x1-o.x0,h=o.y1-o.y0,cx=(o.x0+o.x1)/2,cy=o.y0+0.33*h;
   var sc=P.ph0&&o.y0>1&&o.y1<SH-2?[0.8,1,1.25].map(function(v){return Math.max(0.3,Math.min(1.8,v*h/P.ph0))}):LOST_SCALES;
   bodyFrame(d,o.x0-0.6*w-4,o.y0-0.3*h-4,o.x1+0.6*w+4,o.y1+4);
   var b=searchBody(P,cx,cy,Math.max(3,0.3*w),Math.max(3,0.22*h),sc,0.02,3);
-  if(b&&b.mi>=0.45*P.m0&&b.raw>=0.08&&b.full<=2&&Math.abs(b.x-cx)<=0.5*w+2&&b.y>=o.y0-2&&b.y<=o.y0+0.7*h&&(!best||b.sc>best.sc))best=b});
+  if(strongMatch(P,b)&&Math.abs(b.x-cx)<=0.5*w+2&&b.y>=o.y0-2&&b.y<=o.y0+0.7*h&&(!best||b.sc>best.sc))best=b});
  return best}
+// Following you: is your shirt on one of the other people found (not the one the box is on)?
+function pdGlobal(P,d,t){var best=null;
+ pd.dets.forEach(function(o){if(o.t<t-0.6||o.t>t+0.05)return;var w=o.x1-o.x0,h=o.y1-o.y0;
+  if(P.cx>=o.x0-0.35*w&&P.cx<=o.x1+0.35*w&&P.cy>=o.y0-0.1*h&&P.cy<=o.y1)return;   // that's the one you're on
+  var cx=(o.x0+o.x1)/2,cy=o.y0+0.33*h,sc=P.ph0&&o.y0>1&&o.y1<SH-2?[0.8,1,1.25].map(function(v){return Math.max(0.3,Math.min(1.8,v*h/P.ph0))}):LOST_SCALES;
+  bodyFrame(d,o.x0-0.6*w-4,o.y0-0.3*h-4,o.x1+0.6*w+4,o.y1+4);
+  var b=searchBody(P,cx,cy,Math.max(3,0.3*w),Math.max(3,0.22*h),sc,0.02,3);
+  if(b&&(!best||b.sc>best.sc))best=b});
+ return best}
+// The box slid down onto your legs (same-colored pants): a shirt is in the upper part of the person found around it.
+// If the box is in that person's lower part and your shirt color is up where a shirt goes, move back up.
+function pdUpright(P,d,t,o){var w=o.x1-o.x0,h=o.y1-o.y0;if(o.y0<=1||t-o.t>0.3||P.cy<o.y0+0.6*h)return;
+ var cx=(o.x0+o.x1)/2,cy=o.y0+0.33*h;
+ bodyFrame(d,o.x0-0.6*w-4,o.y0-0.3*h-4,o.x1+0.6*w+4,o.y1+4);
+ var b=searchBody(P,cx,cy,Math.max(3,0.3*w),Math.max(3,0.2*h),[P.s*0.85,P.s,P.s*1.15],0.02,3);
+ if(strongMatch(P,b)&&b.y<P.cy-0.15*h){P.cx=b.x;P.cy=b.y;P.s=b.s;P.vx=P.vy=0;P.sc=b.raw;P.conf=b.mi/P.m0}}
 function pdOK(P,b,t){return !pdGate(P)||!!(b&&pdNear(b.x,b.y,t,0.8))}
 function trackBody(d,t){
  if(!person)return;
@@ -986,7 +1022,7 @@ function trackBody(d,t){
   // (a same-colored thing elsewhere could otherwise be grabbed before it's known to be scenery).
   if(P.lost){bodyFrame(d,0,0,SW-1,SH-1);var h0=scoreAt(P,P.home.cx,P.home.cy,1);
    if(h0&&h0.mi>=0.5*P.m0&&h0.mo<=0.45*h0.mi&&h0.full<=1){P.lost=false;P.seenT=t;setBodyBox(P);scnForget(P.box,app==='live'?performance.now()/1000:t);P.preage=true}}
-  P.moveT=t;P.pdTrust=false;P.pdSeen=-1e9}
+  P.moveT=t;P.pdTrust=false;P.pdSeen=-1e9;P.pdDropT=-1e9}
  // Analysis started before the frame you marked: when it gets there, you are exactly where you marked, whatever the
  // tracker thought until then. Snap back, and learn everything else as scenery from here.
  if(P.markT>0&&!P.anchored&&P.started&&t>=P.markT-0.02&&t-P.markT<0.5&&app!=='live'){P.anchored=true;
@@ -1009,9 +1045,9 @@ function trackBody(d,t){
   else{
    // The color search still runs, to pick a spot for the person check to look at closely (zoomed in, it sees you
    // even half out of the picture or blurred); a person seen there confirms it's you.
-   var r=sweepBands()>1?sweepStep(P,d,'L',LOST_SCALES):P.n%3===0?(bodyFrame(d,0,0,SW-1,SH-1),searchBody(P,P.cx,P.cy,SW,SH,LOST_SCALES,0.01)):undefined;
+   var r=sweepStep(P,d,'L',LOST_SCALES,Math.max(8,sweepBands()));
    if(r&&strongMatch(P,r))P.pdCand={x:r.x,y:r.y,s:r.s,t:t};
-   if(r&&t-P.seenT<1&&t-P.pdSeen<1.5&&strongMatch(P,r)&&Math.hypot(r.x-P.cx,r.y-P.cy)<1.2*Math.max(P.w*P.s,P.h*P.s)){lockAt=r;b=r}
+   if(r&&t-P.seenT<1&&t-P.pdSeen<1.5&&t-P.pdDropT>3&&strongMatch(P,r)&&Math.hypot(r.x-P.cx,r.y-P.cy)<1.2*Math.max(P.w*P.s,P.h*P.s)&&pdNear(r.x,r.y,t,1.5)){lockAt=r;b=r}
    var pc=P.pdCand;
    if(!lockAt&&pc&&t-pc.t<1&&pdNear(pc.x,pc.y,t,0.4)){var cw=P.w*pc.s,ch=P.h*pc.s;bodyFrame(d,pc.x-1.6*cw,pc.y-1.6*ch,pc.x+1.6*cw,pc.y+1.6*ch);
     var b3=searchBody(P,pc.x,pc.y,Math.max(4,0.6*cw),Math.max(4,0.6*ch),[pc.s*0.9,pc.s,pc.s*1.1],0.04,2);
@@ -1057,7 +1093,8 @@ function trackBody(d,t){
   // Every second (twice a second if the match is only so-so), check the whole picture: if you're clearly somewhere else
   // (it latched onto the wrong thing), move there after two checks agree.
   var g;
-  if(!jump&&sweepBands()===1&&P.n%(P.conf<0.7||t-P.moveT>2?15:30)===0){bodyFrame(d,0,0,SW-1,SH-1);g=searchBody(P,P.cx,P.cy,SW,SH,LOST_SCALES,0)}
+  if(!jump&&pdGate(P)){if(P.n%15===0)g=pdGlobal(P,d,t)}
+  else if(!jump&&sweepBands()===1&&P.n%(P.conf<0.7||t-P.moveT>2?15:30)===0){bodyFrame(d,0,0,SW-1,SH-1);g=searchBody(P,P.cx,P.cy,SW,SH,LOST_SCALES,0)}
   else if(!jump&&sweepBands()>1&&P.n%2===0)g=sweepStep(P,d,'G',LOST_SCALES);   // a band every other frame: done about once a second
   if(g!==undefined){
    var gw=P.w*(g?g.s:1),gh=P.h*(g?g.s:1);
@@ -1070,8 +1107,8 @@ function trackBody(d,t){
    else{P.altN=0;P.alt=null}}
  }else{P.vx*=0.5;P.vy*=0.5;if(b)P.conf=b.mi/P.m0}
  if(!P.lost&&pd.state==='ready'&&pdOn()){var ph=pdNear(P.cx,P.cy,t,0.4);
-  if(ph){P.pdSeen=t;P.pdTrust=true;if(P.conf>0.8&&ph.y0>1&&ph.y1<SH-2&&ph.x0>1&&ph.x1<SW-2){var L=P.phL=P.phL||[];L.push((ph.y1-ph.y0)/P.s);if(L.length>15)L.shift();if(L.length>=3){var so=L.slice().sort(function(a,c){return a-c});P.ph0=so[so.length>>1]}}}
-  else if(pdGate(P)&&t-P.pdSeen>1.5&&pdLooked(P.cx,P.cy,t,1.5)>=4){P.lost=true;P.cand=null;P.alt=null;P.altN=0;P.sw=null}}
+  if(ph){if(P.pdTrust&&P.n%5===0)pdUpright(P,d,t,ph);P.pdSeen=t;P.pdTrust=true;if(P.conf>0.8&&ph.y0>1&&ph.y1<SH-2&&ph.x0>1&&ph.x1<SW-2){var L=P.phL=P.phL||[];L.push((ph.y1-ph.y0)/P.s);if(L.length>15)L.shift();if(L.length>=3){var so=L.slice().sort(function(a,c){return a-c});P.ph0=so[so.length>>1]}}}
+  else if(pdGate(P)&&t-P.pdSeen>1.5&&pdLooked(P.cx,P.cy,t,1.5)>=4){P.lost=true;P.pdDropT=t;P.cand=null;P.alt=null;P.altN=0;P.sw=null}}
  setBodyBox(P);
  // the dashed box stays where you were last seen for 3 seconds, then turns off until you're found again
  var z=t-P.seenT<=3?zoneOf(P.box):null;
@@ -1083,7 +1120,7 @@ function bodyOutline(b){var w=b.x1-b.x0+1,h=b.y1-b.y0+1;return{x0:b.x0-0.45*w,x1
 function zoneOf(b){var w=b.x1-b.x0+1,h=b.y1-b.y0+1,m=col?1.5*(col.R0||col.R):4;return{x0:b.x0-0.8*w-m,x1:b.x1+0.8*w+m,y0:b.y0-1.1*h-m,y1:b.y1+1.7*h+m}}
 // Returns every round, ball-colored candidate in the frame (not just one), so step() can follow several and pick the ball.
 function detect(){
- if(!fastMode){sctx.drawImage(video,0,0,SW,SH);pdGrab(video,0,frameT)}
+ if(!fastMode){var B0=baseFrame();sctx.drawImage(B0,0,0,SW,SH);pdGrab(B0,0,frameT)}
  var d=sctx.getImageData(0,0,SW,SH).data,N=SW*SH,k,q,x,y,a;
  netM=0;
  trackBody(d,frameT);   // runs on the very first frame too, so you are found before the ball is
@@ -1249,8 +1286,8 @@ function draw(){
 function drawIn(){
  var W=cv.width,H=cv.height,L=app==='live',u=W/960;
  ctx.imageSmoothingEnabled=true;
- if(L){if(stillOn&&!running)ctx.drawImage(stillC,0,0,W,H);else if(camOn)ctx.drawImage(video,0,0,W,H);else{ctx.fillStyle='#000';ctx.fillRect(0,0,W,H)}}
- else if(video.videoWidth||running&&fastMode)ctx.drawImage(running&&fastMode?sc:video,0,0,W,H);
+ if(L){if(stillOn&&!running)ctx.drawImage(stillC,0,0,W,H);else if(camOn)ctx.drawImage(baseFresh(W)?BC:video,0,0,W,H);else{ctx.fillStyle='#000';ctx.fillRect(0,0,W,H)}}
+ else if(video.videoWidth||running&&fastMode)ctx.drawImage(running&&fastMode?sc:baseFresh(W)?BC:video,0,0,W,H);
  var showBox=!L||!running||$('boxC').checked,nowT=running?frameT:L?0:video.currentTime,setupPhoto=L&&stillOn&&!running;
  if(rim){var touching=running&&pend&&pend.touchT!=null,lostH=rimT&&!hoop.ok&&(L?!setupPhoto:running);ctx.strokeStyle=touching?'#ffffff':lostH?'#9a968c':'#ffb020';ctx.lineWidth=(touching?5:3)*Math.max(1,u);ctx.beginPath();ctx.moveTo((rim.cx-rim.hw)*W,rim.y*H);ctx.lineTo((rim.cx+rim.hw)*W,rim.y*H);ctx.stroke();ctx.lineWidth=1.5;ctx.setLineDash([6,5]);ctx.strokeRect((rim.cx-rim.hw*0.9)*W,(rim.y+rim.hw*SW/SH*0.4)*H,rim.hw*1.8*W,rim.hw*SW/SH*1.3*H);ctx.setLineDash([])}
  else if(rimPts.length){ctx.fillStyle='#ffb020';rimPts.forEach(function(q){ctx.beginPath();ctx.arc(q.x*W,q.y*H,5,0,7);ctx.fill()})}
@@ -1723,7 +1760,16 @@ function isOn(s){return s.on!==false}
 document.querySelectorAll('#filt button').forEach(function(b){b.onclick=function(){var f=b.getAttribute('data-f');
  shots.forEach(function(s,i){s.on=f==='all'||(f==='make'&&s.make)||(f==='miss'&&!s.make)||(f==='last5'&&i>=shots.length-5)});
  document.querySelectorAll('#log input[type=checkbox]').forEach(function(c,i){c.checked=shots[i].on});redrawLines()}});
+// Running scoreboard above the video while it's being analyzed; the number that just changed pops.
+var tallyN=0;
+function renderTally(){
+ var n=makes+misses,l=shots[shots.length-1];$('tMk').textContent=makes;$('tMs').textContent=misses;$('tPct').textContent=n?Math.round(makes/n*100)+'%':'–';
+ var lb=$('tLastBox');lb.className=l?(l.make?'mk':'ms'):'';
+ $('tLast').textContent=l?'Shot '+n+': '+(l.make?'MAKE':'MISS')+(l.arc!=null?' · '+l.arc+'° arc':''):'No shots yet';
+ if(n>tallyN&&l){[l.make?$('tMk'):$('tMs'),lb].forEach(function(e){e.classList.remove('pop');void e.offsetWidth;e.classList.add('pop')})}
+ tallyN=n}
 function render(){
+ renderTally();
  document.querySelector('#mk b').textContent=makes;document.querySelector('#ms b').textContent=misses;
  var n=makes+misses;document.getElementById('pct').textContent=n?Math.round(makes/n*100)+'%':'–';
  var arcs=shots.filter(function(s){return s.arc!=null});document.getElementById('arcAvg').textContent=arcs.length?Math.round(arcs.reduce(function(p,s){return p+s.arc},0)/arcs.length)+'°':'–';
