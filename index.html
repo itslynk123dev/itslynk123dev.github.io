@@ -84,7 +84,7 @@ body.rec main{padding-top:6px}body.rec header,body.rec .sub{display:none}body.re
 <button class="mode" data-app="fast"><span class="tag">Upload · about 3–5× speed</span><b>Fast results</b><span class="d">Upload a video and get every make, miss and arc as fast as your device can decode it, without playing it back.</span><span class="go2">Choose →</span></button>
 <button class="mode" data-app="live"><span class="tag">Phone camera · live</span><b>Live camera</b><span class="d">Point your phone at the hoop and record. Shots are tracked live, and you get a video with every arc and call drawn in.</span><span class="go2">Choose →</span></button>
 </div>
-<p class="tip homeTip">All three use the same tracker: you mark the rim, the ball and your shirt once, and the results screen lets you switch each shot's path on or off to compare them. Everything runs on your device; nothing is uploaded.</p>
+<p class="tip homeTip">All three use the same tracker: you mark the rim, the ball and your shirt once, and the results screen lets you switch each shot's path on or off to compare them. Everything runs on your device; nothing is uploaded. The person check (on by default) downloads a small AI person detector the first time, about 26 MB, and keeps it for offline use.</p>
 </section>
 
 <section id="scrUpload" class="card upl" hidden>
@@ -138,6 +138,7 @@ body.rec main{padding-top:6px}body.rec header,body.rec .sub{display:none}body.re
 <button id="mBall" class="mk" disabled>Re-mark ball</button>
 <button id="mBody" class="mk" disabled>Re-mark shirt</button>
 <label class="chk lv"><input type="checkbox" id="boxC"> Show the shirt tracker in the video</label>
+<label class="chk" title="A small AI person detector makes sure the shirt tracker only follows a person, never a same-colored wall or object. Downloads about 26 MB once, then works offline."><input type="checkbox" id="pdC" checked> Person check (AI) <span id="pdS" style="opacity:.65;margin-left:4px"></span></label>
 </div>
 <div class="row"><button class="go big up" id="go" disabled>Analyze video</button><button class="go big lv" id="recB" disabled>Start recording</button></div>
 </div>
@@ -231,7 +232,7 @@ function leaveApp(){
  reset();setMarkBtns(true);setSeek(true);canGo();
  ctx.fillStyle='#000';ctx.fillRect(0,0,cv.width,cv.height)}
 function setApp(a){
- leaveApp();app=a;var L=a==='live',T=TEXT[a];
+ leaveApp();pdInit();app=a;var L=a==='live',T=TEXT[a];
  document.querySelectorAll('.lv').forEach(function(e){e.hidden=!L});
  document.querySelectorAll('.up').forEach(function(e){e.hidden=L});
  $('ttl').textContent=T.ttl;$('subLine').textContent=T.sub;$('logTip').textContent=T.log;$('setupTip').textContent=L?TIP_LIVE:TIP_UP;
@@ -890,8 +891,90 @@ function markBody(px,py,rect){
  return P}
 function setBodyBox(P){var hw=P.w*P.s/2,hh=P.h*P.s/2;P.box={x0:P.cx-hw,y0:P.cy-hh,x1:P.cx+hw,y1:P.cy+hh}}
 // Puts the tracker back where you clicked, for a fresh analysis.
-function resetBody(P){P.anchored=false;P.preage=false;P.gain=1;setExpo(1);if(app!=='live'||P.ex)P.ex=P.ex0;   // uploads restart from the marking frame
+function resetBody(P){pdClear();P.pdCand=null;P.ph0=0;P.phL=[];P.pdTrust=false;P.pdSeen=-1e9;P.anchored=false;P.preage=false;P.gain=1;setExpo(1);if(app!=='live'||P.ex)P.ex=P.ex0;   // uploads restart from the marking frame
  if(P.home0)P.home={cx:P.home0.cx,cy:P.home0.cy};P.cx=P.home.cx;P.cy=P.home.cy;P.s=1;P.vx=P.vy=0;P.fgA=Float32Array.from(P.fg0);bodyWeights(P);P.started=false;P.lost=false;P.t=null;P.n=0;P.conf=1;P.cand=null;P.alt=null;P.altN=0;setBodyBox(P)}
+// ---- Person check (AI) ----------------------------------------------------------------------------------------------
+// A small person detector (MediaPipe, SSD MobileNet v2) runs in a background worker, a few times a second, on its own
+// copy of the frame. The color tracker can only lock onto something inside a detected person, and lets go of a spot
+// where no person has been seen for a moment, so a same-colored wall, door or trash can never keeps the box.
+// Downloaded once (about 26 MB) and kept in the browser's storage, so it also works offline afterwards. If it can't load,
+// the tracker works as before.
+var PD_LIBS=['https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0','https://unpkg.com/@mediapipe/tasks-vision@1.4.0'];
+var PD_MODEL='https://storage.googleapis.com/mediapipe-models/object_detector/ssd_mobilenet_v2/float32/1/ssd_mobilenet_v2.tflite';
+var PD_WORKER=[
+"var exports={},module={exports:exports},od=null;",
+"async function get(u){var c=null;try{c=await caches.open('shot-tracker-pd-1')}catch(e){}",
+" if(c){var r=await c.match(u);if(r)return r.arrayBuffer()}",
+" var r2=await fetch(u);if(!r2.ok)throw new Error('HTTP '+r2.status+' '+u);var b=await r2.arrayBuffer();",
+" if(c)try{await c.put(u,new Response(b))}catch(e){}return b}",
+"function url(b,t){return URL.createObjectURL(new Blob([b],{type:t}))}",
+"self.onmessage=async function(e){var m=e.data;",
+" if(m.init){var err='';for(var i=0;i<m.libs.length&&!od;i++){try{var L=m.libs[i];",
+"   (0,eval)(new TextDecoder().decode(await get(L+'/vision_bundle.cjs')));var V=module.exports;",
+"   var fs={wasmLoaderPath:url(await get(L+'/wasm/vision_wasm_internal.js'),'text/javascript'),wasmBinaryPath:url(await get(L+'/wasm/vision_wasm_internal.wasm'),'application/wasm')};",
+"   od=await V.ObjectDetector.createFromOptions(fs,{baseOptions:{modelAssetBuffer:new Uint8Array(await get(m.model)),delegate:'CPU'},runningMode:'IMAGE',scoreThreshold:0.2,categoryAllowlist:['person'],maxResults:6})",
+"  }catch(x){err=String(x&&x.message||x)}}",
+"  if(od)try{var wc=new OffscreenCanvas(320,320);wc.getContext('2d').fillRect(0,0,320,320);od.detect(wc)}catch(x){}",
+"  postMessage(od?{ready:1}:{fail:err});return}",
+" var t0=performance.now(),out=[];try{out=od.detect(m.img).detections.map(function(d){var b=d.boundingBox;return[b.originX,b.originY,b.width,b.height,d.categories[0].score]})}catch(x){out=[]}",
+" try{m.img.close()}catch(x){}postMessage({id:m.id,dets:out,ms:performance.now()-t0})};"].join('\n');
+var pd={state:'off',w:null,busy:false,dets:[],jobs:[],last:0,seq:0,id:0,job:null,C:null,k:1,ms:0};
+function pdOn(){var c=$('pdC');return !c||c.checked}
+function pdStatus(){var s=$('pdS');if(!s)return;s.textContent=!pdOn()?'off':pd.state==='ready'?'ready':pd.state==='loading'?'loading…':pd.state==='fail'?'unavailable (no connection?)':''}
+function pdInit(){
+ if(pd.w||!pdOn()||typeof Worker==='undefined'||typeof createImageBitmap==='undefined')return;
+ try{pd.w=new Worker(URL.createObjectURL(new Blob([PD_WORKER],{type:'text/javascript'})))}catch(e){pd.state='fail';pdStatus();return}
+ pd.state='loading';pdStatus();
+ pd.w.onmessage=function(e){var m=e.data;
+  if(m.ready){pd.state='ready';pdStatus();return}
+  if(m.fail!=null){pd.state='fail';pdStatus();try{pd.w.terminate()}catch(x){}return}
+  pd.busy=false;var J=pd.job;pd.job=null;if(!J||J.id!==m.id||J.gen!==pd.gen)return;
+  pd.ms=pd.ms?pd.ms*0.8+m.ms*0.2:m.ms;
+  var q=J.S/320/pd.k,found=[];
+  m.dets.forEach(function(d){var w=d[2]*q,h=d[3]*q;
+   if(d[4]<0.25||h<12/pd.k||w>1.2*h||h>5*w)return;                    // not a standing/moving person's shape: skip
+   found.push({x0:J.x/pd.k+d[0]*q,y0:J.y/pd.k+d[1]*q,x1:J.x/pd.k+d[0]*q+w,y1:J.y/pd.k+d[1]*q+h,s:d[4],t:J.t})});
+  pd.jobs.push({t:J.t,x0:J.x/pd.k,y0:J.y/pd.k,x1:(J.x+J.S)/pd.k,y1:(J.y+J.S)/pd.k,n:found.length});
+  pd.dets=pd.dets.concat(found);
+  var tl=J.t-4;pd.dets=pd.dets.filter(function(o){return o.t>tl&&o.t<=J.t+0.5});pd.jobs=pd.jobs.filter(function(o){return o.t>tl&&o.t<=J.t+0.5})};
+ pd.w.postMessage({init:1,libs:PD_LIBS,model:PD_MODEL})}
+function pdClear(){pd.dets=[];pd.jobs=[];pd.gen=(pd.gen||0)+1;pd.seq=0}
+// Called once per analyzed frame with the frame's source (video element or decoded frame) before it's released.
+function pdGrab(src,rot,t){
+ if(pd.state!=='ready'||pd.busy||!pdOn()||!running)return;
+ var now=performance.now();if(app!=='fast'&&now-pd.last<100)return;
+ var k=640/Math.max(SW,SH),PW=Math.round(SW*k),PH=Math.round(SH*k),T=Math.min(PW,PH);
+ if(!pd.C){pd.C=document.createElement('canvas');pd.X=pd.C.getContext('2d')}
+ if(pd.C.width!==PW||pd.C.height!==PH){pd.C.width=PW;pd.C.height=PH}
+ pd.k=k;
+ // what to look at: around where you are (zoomed in, finds you far away) every other time, else half of the picture
+ var P=person,pc=P&&P.lost?(P.pdCand&&t-P.pdCand.t<1?P.pdCand:t-P.seenT<2?{x:P.cx,y:P.cy,s:P.s}:null):null,near=P&&P.started&&(!P.lost||pc),x,y,S,tiles=PW>=PH?[[0,0],[PW-T,0]]:[[0,0],[0,PH-T]],j=pd.seq++;
+ if(near&&j%2===0){var cx0=pc?pc.x:P.cx,cy0=pc?pc.y:P.cy,sh=P.h*(pc?pc.s:P.s)*k;S=Math.max(96,Math.min(T,4.5*sh));x=cx0*k-S/2;y=cy0*k+sh-S/2}
+ else{var tt=tiles[(near?j>>1:j)%2];x=tt[0];y=tt[1];S=T}
+ x=Math.round(Math.max(0,Math.min(PW-S,x)));y=Math.round(Math.max(0,Math.min(PH-S,y)));S=Math.round(S);
+ var X=pd.X;X.save();
+ if(rot===90){X.translate(PW,0);X.rotate(Math.PI/2);X.drawImage(src,0,0,PH,PW)}
+ else if(rot===180){X.translate(PW,PH);X.rotate(Math.PI);X.drawImage(src,0,0,PW,PH)}
+ else if(rot===270){X.translate(0,PH);X.rotate(-Math.PI/2);X.drawImage(src,0,0,PH,PW)}
+ else X.drawImage(src,0,0,PW,PH);
+ X.restore();
+ pd.busy=true;pd.last=now;var J=pd.job={id:++pd.id,gen:pd.gen,t:t,x:x,y:y,S:S};
+ createImageBitmap(pd.C,x,y,S,S,{resizeWidth:320,resizeHeight:320}).then(function(b){if(pd.job!==J){b.close();return}pd.w.postMessage({id:J.id,img:b},[b])},function(){pd.busy=false;pd.job=null})}
+// A person was seen around (x,y) at some point in [t-win, t]? (the shirt sits in the person's upper half or so)
+function pdNear(x,y,t,win){for(var i=0;i<pd.dets.length;i++){var o=pd.dets[i],w=o.x1-o.x0,h=o.y1-o.y0;
+  if(o.t>=t-win&&o.t<=t+0.05&&x>=o.x0-0.35*w&&x<=o.x1+0.35*w&&y>=o.y0-0.1*h&&y<=o.y1)return o}return null}
+function pdLooked(x,y,t,win){var n=0;pd.jobs.forEach(function(o){if(o.t>=t-win&&o.t<=t+0.05&&x>=o.x0&&x<=o.x1&&y>=o.y0&&y<=o.y1)n++});return n}
+// The detector is working on this video and has seen you at least once since tracking started: from then on it decides.
+function pdGate(P){return pd.state==='ready'&&pdOn()&&P.pdTrust&&pd.jobs.length>0}
+// Lost, with people in view: look for your shirt in the upper part of each person found (the most likely first).
+function pdLostSearch(P,d,t){var best=null,L=pd.dets.filter(function(o){return o.t>=t-0.5&&o.t<=t+0.05}).sort(function(a,b){return b.s-a.s}).slice(0,3);
+ L.forEach(function(o){var w=o.x1-o.x0,h=o.y1-o.y0,cx=(o.x0+o.x1)/2,cy=o.y0+0.33*h;
+  var sc=P.ph0&&o.y0>1&&o.y1<SH-2?[0.8,1,1.25].map(function(v){return Math.max(0.3,Math.min(1.8,v*h/P.ph0))}):LOST_SCALES;
+  bodyFrame(d,o.x0-0.6*w-4,o.y0-0.3*h-4,o.x1+0.6*w+4,o.y1+4);
+  var b=searchBody(P,cx,cy,Math.max(3,0.3*w),Math.max(3,0.22*h),sc,0.02,3);
+  if(b&&b.mi>=0.45*P.m0&&b.raw>=0.08&&b.full<=2&&Math.abs(b.x-cx)<=0.5*w+2&&b.y>=o.y0-2&&b.y<=o.y0+0.7*h&&(!best||b.sc>best.sc))best=b});
+ return best}
+function pdOK(P,b,t){return !pdGate(P)||!!(b&&pdNear(b.x,b.y,t,0.8))}
 function trackBody(d,t){
  if(!person)return;
  var P=person;
@@ -903,7 +986,7 @@ function trackBody(d,t){
   // (a same-colored thing elsewhere could otherwise be grabbed before it's known to be scenery).
   if(P.lost){bodyFrame(d,0,0,SW-1,SH-1);var h0=scoreAt(P,P.home.cx,P.home.cy,1);
    if(h0&&h0.mi>=0.5*P.m0&&h0.mo<=0.45*h0.mi&&h0.full<=1){P.lost=false;P.seenT=t;setBodyBox(P);scnForget(P.box,app==='live'?performance.now()/1000:t);P.preage=true}}
-  P.moveT=t}
+  P.moveT=t;P.pdTrust=false;P.pdSeen=-1e9}
  // Analysis started before the frame you marked: when it gets there, you are exactly where you marked, whatever the
  // tracker thought until then. Snap back, and learn everything else as scenery from here.
  if(P.markT>0&&!P.anchored&&P.started&&t>=P.markT-0.02&&t-P.markT<0.5&&app!=='live'){P.anchored=true;
@@ -920,6 +1003,19 @@ function trackBody(d,t){
   b=searchBody(P,cx,cy,rx,ry,[P.s*0.92,P.s,P.s*1.08],0.04,2);
   if(b&&b.mi>=0.35*P.m0&&b.raw>0.05&&b.full<=2)lockAt=b;
   else if(t-P.seenT>0.25){P.lost=true;P.cand=null}         // missed for a quarter second: go looking
+ }else if(pdGate(P)){
+  // Lost, and the person check is working: you can only be where a person is. Nothing found: keep looking.
+  b=pdLostSearch(P,d,t);if(b)lockAt=b;
+  else{
+   // The color search still runs, to pick a spot for the person check to look at closely (zoomed in, it sees you
+   // even half out of the picture or blurred); a person seen there confirms it's you.
+   var r=sweepBands()>1?sweepStep(P,d,'L',LOST_SCALES):P.n%3===0?(bodyFrame(d,0,0,SW-1,SH-1),searchBody(P,P.cx,P.cy,SW,SH,LOST_SCALES,0.01)):undefined;
+   if(r&&strongMatch(P,r))P.pdCand={x:r.x,y:r.y,s:r.s,t:t};
+   if(r&&t-P.seenT<1&&t-P.pdSeen<1.5&&strongMatch(P,r)&&Math.hypot(r.x-P.cx,r.y-P.cy)<1.2*Math.max(P.w*P.s,P.h*P.s)){lockAt=r;b=r}
+   var pc=P.pdCand;
+   if(!lockAt&&pc&&t-pc.t<1&&pdNear(pc.x,pc.y,t,0.4)){var cw=P.w*pc.s,ch=P.h*pc.s;bodyFrame(d,pc.x-1.6*cw,pc.y-1.6*ch,pc.x+1.6*cw,pc.y+1.6*ch);
+    var b3=searchBody(P,pc.x,pc.y,Math.max(4,0.6*cw),Math.max(4,0.6*ch),[pc.s*0.9,pc.s,pc.s*1.1],0.04,2);
+    if(strongMatch(P,b3)&&pdNear(b3.x,b3.y,t,0.4)){lockAt=b3;b=b3}P.pdCand=null}}
  }else{
   // Lost: search the whole picture every frame, at every size. Re-lock only on a strong match that shows up
   // in the same place on two frames in a row, so a passing look-alike can't steal the box.
@@ -930,11 +1026,11 @@ function trackBody(d,t){
    if(P.cand&&t-P.cand.t<0.5){var cs=P.cand.s,cw=P.w*cs,ch=P.h*cs;bodyFrame(d,P.cand.x-1.6*cw,P.cand.y-1.6*ch,P.cand.x+1.6*cw,P.cand.y+1.6*ch);
     b=searchBody(P,P.cand.x,P.cand.y,Math.max(4,0.6*cw),Math.max(4,0.6*ch),[cs*0.9,cs,cs*1.1],0.04,2);
     if(strongMatch(P,b)&&Math.hypot(b.x-P.cand.x,b.y-P.cand.y)<0.6*Math.max(cw,ch))lockAt=b;P.cand=null}
-   else{var r=sweepStep(P,d,'L',LOST_SCALES);if(r){b=r;if(strongMatch(P,r))P.cand={x:r.x,y:r.y,t:t,s:r.s}}}}
+   else{var r=sweepStep(P,d,'L',LOST_SCALES);if(r){b=r;if(strongMatch(P,r)&&pdOK(P,r,t))P.cand={x:r.x,y:r.y,t:t,s:r.s}}}}
   else{
   bodyFrame(d,0,0,SW-1,SH-1);
   b=searchBody(P,P.cx,P.cy,SW,SH,LOST_SCALES,0.01);
-  if(strongMatch(P,b)){
+  if(strongMatch(P,b)&&pdOK(P,b,t)){
    if(P.cand&&Math.hypot(b.x-P.cand.x,b.y-P.cand.y)<0.6*Math.max(P.w*b.s,P.h*b.s)&&t-P.cand.t<0.5)lockAt=b;
    P.cand={x:b.x,y:b.y,t:t}}
   else P.cand=null}}
@@ -967,12 +1063,15 @@ function trackBody(d,t){
    var gw=P.w*(g?g.s:1),gh=P.h*(g?g.s:1);
    // the box hasn't seen any movement for 2 seconds: if something shirt-like is moving elsewhere, that's more likely you
    var stuck=t-P.moveT>2;
-   if(strongMatch(P,g)&&g.raw>(stuck?Math.min(P.sc+0.12,0.75*P.sc):P.sc+0.12)&&Math.hypot(g.x-P.cx,g.y-P.cy)>Math.max(w,h)&&prevD&&prevD.length===d.length&&boxMoving(d,prevD,{x0:g.x-gw/2,y0:g.y-gh/2,x1:g.x+gw/2,y1:g.y+gh/2})){
+   if(strongMatch(P,g)&&pdOK(P,g,t)&&g.raw>(stuck?Math.min(P.sc+0.12,0.75*P.sc):P.sc+0.12)&&Math.hypot(g.x-P.cx,g.y-P.cy)>Math.max(w,h)&&prevD&&prevD.length===d.length&&boxMoving(d,prevD,{x0:g.x-gw/2,y0:g.y-gh/2,x1:g.x+gw/2,y1:g.y+gh/2})){
     if(P.alt&&Math.hypot(g.x-P.alt.x,g.y-P.alt.y)<Math.max(w,h))P.altN++;else P.altN=1;
     P.alt={x:g.x,y:g.y};
     if(P.altN>=2){P.cx=g.x;P.cy=g.y;P.s=g.s;P.vx=P.vy=0;P.conf=g.mi/P.m0;P.sc=g.raw;P.altN=0;P.alt=null}}
    else{P.altN=0;P.alt=null}}
  }else{P.vx*=0.5;P.vy*=0.5;if(b)P.conf=b.mi/P.m0}
+ if(!P.lost&&pd.state==='ready'&&pdOn()){var ph=pdNear(P.cx,P.cy,t,0.4);
+  if(ph){P.pdSeen=t;P.pdTrust=true;if(P.conf>0.8&&ph.y0>1&&ph.y1<SH-2&&ph.x0>1&&ph.x1<SW-2){var L=P.phL=P.phL||[];L.push((ph.y1-ph.y0)/P.s);if(L.length>15)L.shift();if(L.length>=3){var so=L.slice().sort(function(a,c){return a-c});P.ph0=so[so.length>>1]}}}
+  else if(pdGate(P)&&t-P.pdSeen>1.5&&pdLooked(P.cx,P.cy,t,1.5)>=4){P.lost=true;P.cand=null;P.alt=null;P.altN=0;P.sw=null}}
  setBodyBox(P);
  // the dashed box stays where you were last seen for 3 seconds, then turns off until you're found again
  var z=t-P.seenT<=3?zoneOf(P.box):null;
@@ -984,7 +1083,7 @@ function bodyOutline(b){var w=b.x1-b.x0+1,h=b.y1-b.y0+1;return{x0:b.x0-0.45*w,x1
 function zoneOf(b){var w=b.x1-b.x0+1,h=b.y1-b.y0+1,m=col?1.5*(col.R0||col.R):4;return{x0:b.x0-0.8*w-m,x1:b.x1+0.8*w+m,y0:b.y0-1.1*h-m,y1:b.y1+1.7*h+m}}
 // Returns every round, ball-colored candidate in the frame (not just one), so step() can follow several and pick the ball.
 function detect(){
- if(!fastMode)sctx.drawImage(video,0,0,SW,SH);
+ if(!fastMode){sctx.drawImage(video,0,0,SW,SH);pdGrab(video,0,frameT)}
  var d=sctx.getImageData(0,0,SW,SH).data,N=SW*SH,k,q,x,y,a;
  netM=0;
  trackBody(d,frameT);   // runs on the very first frame too, so you are found before the ball is
@@ -1454,7 +1553,7 @@ async function runFast(ix){
  fastDec=new VideoDecoder({output:function(fr){
   var t=fr.timestamp/1e6;
   if(!running||t<0||t-lastProc<minGap){fr.close();return}
-  lastProc=t;drawRot(fr,fastRot);fr.close();frameT=t;if(hoop.first){hoop.first=false;hoopCheck(t,true)}step();hoopCheck(t,false);progress(t)},error:function(e){err=e}});
+  lastProc=t;drawRot(fr,fastRot);pdGrab(fr,fastRot,t);fr.close();frameT=t;if(hoop.first){hoop.first=false;hoopCheck(t,true)}step();hoopCheck(t,false);progress(t)},error:function(e){err=e}});
  fastDec.configure(ix.cfg);
  for(i=0;i<ix.n;i++){
   if(!running||err||!fastDec)break;
@@ -1642,6 +1741,8 @@ function render(){
   li.appendChild(tg);li.appendChild(b);ol.appendChild(li)});
  $('filt').hidden=!shots.length;
 }
+try{if(localStorage.getItem('pdOff')==='1')$('pdC').checked=false}catch(e){}
+$('pdC').onchange=function(){try{localStorage.setItem('pdOff',this.checked?'0':'1')}catch(e){}if(this.checked)pdInit();pdStatus()};
 // Open straight into a mode from the link (for example index.html#live), so the live page can be bookmarked.
 (function(){var h=(location.hash||'').slice(1);if(TEXT[h])setApp(h);else show('home')})();
 window.addEventListener('hashchange',function(){var h=(location.hash||'').slice(1);if(!running&&TEXT[h]&&h!==app)setApp(h)});
