@@ -355,7 +355,7 @@ function markAt(nx,ny){
   rimPts.push({x:nx,y:ny});
   if(rimPts.length===2){
    var a=rimPts[0],b=rimPts[1];
-   rim={cx:(a.x+b.x)/2,y:(a.y+b.y)/2,hw:Math.max(Math.abs(a.x-b.x)/2,0.01)};rimMark={cx:rim.cx,y:rim.y,hw:rim.hw};
+   rim={cx:(a.x+b.x)/2,y:(a.y+b.y)/2,hw:Math.max(Math.abs(a.x-b.x)/2,0.01)};rimMark={cx:rim.cx,y:rim.y,hw:rim.hw,t:L?null:video.currentTime};
    sctx.drawImage(src,0,0,SW,SH);buildRimTpl();
    rimPts=[];
    if(flow){mode='ball';showMode();setHint('Step 2 of 3: '+BALL_HINT)}else doneMark('Rim updated.');
@@ -375,7 +375,7 @@ function shirtMark(nx,ny,rect){
  var px=Math.round(nx*SW),py=Math.round(ny*SH),rr=rect?{x0:rect.x0*SW,y0:rect.y0*SH,x1:rect.x1*SW,y1:rect.y1*SH}:null;
  var me=markBody(px,py,rr);
  if(me){if(L)me.markT=-99;else bodyClick={t:video.currentTime,px:px,py:py,rect:rr};
-  person=me;bodyZone=zoneOf(me.box);
+  person=me;bodyZone=zoneOf(me.box);pdProbe();
   if(me.unsure){mode='idle';flow=false;canGo();showMode();
    setHint('Your shirt is hard to tell apart from the background here. The blue shading is what was picked: if it\u2019s not just your shirt, '+(L?'tap':'click')+' Re-mark shirt and drag a box around your shirt instead.')}
   else doneMark((flow?'':'Shirt updated. ')+(rect?'':'The blue shading is what was picked as your shirt (if it spills onto the wall, re-mark and drag a box around your shirt instead). ')+'The blue box is your shirt and the dashed box is you: a ball inside it counts as in your hands.')}
@@ -943,9 +943,16 @@ function pdInit(){
  pd.state='loading';pdStatus();
  pd.w.onerror=function(){pd.state='fail';pd.busy=false;pd.job=null;pdStatus()};
  pd.w.onmessage=function(e){var m=e.data;
-  if(m.ready){pd.state='ready';pdStatus();return}
+  if(m.ready){pd.state='ready';pdStatus();if(pdMark&&pdMark.state==='wait')pdProbeRun();return}
   if(m.fail!=null){pd.state='fail';pdStatus();try{pd.w.terminate()}catch(x){}return}
-  pd.busy=false;var J=pd.job;pd.job=null;if(!J||J.id!==m.id||J.gen!==pd.gen)return;
+  pd.busy=false;var J=pd.job;pd.job=null;
+  if(J&&J.probe&&J.id===m.id){var M=J.probe,q=J.S/320/J.k;
+   m.dets.forEach(function(d){var w=d[2]*q,h=d[3]*q,x0=J.x/J.k+d[0]*q,y0=J.y/J.k+d[1]*q;
+    if(d[4]<0.25||h<12/J.k||w>1.2*h||h>5*w)return;
+    if(M.x>=x0-0.35*w&&M.x<=x0+1.35*w&&M.y>=y0-0.1*h&&M.y<=y0+h){M.ok=true;if(y0>1&&y0+h<SH-2&&!M.h)M.h=h}});
+   if(M.ok&&pdMark===M&&person)pdMarkApply(person);
+   pdProbeNext();return}
+  if(!J||J.id!==m.id||J.gen!==pd.gen)return;
   pd.ms=pd.ms?pd.ms*0.8+m.ms*0.2:m.ms;
   var q=J.S/320/pd.k,found=[];
   m.dets.forEach(function(d){var w=d[2]*q,h=d[3]*q;
@@ -957,6 +964,28 @@ function pdInit(){
  pd.w.postMessage({init:1,libs:PD_LIBS,model:PD_MODEL})}
 function pdClear(){pd.dets=[];pd.jobs=[];pd.gen=(pd.gen||0)+1;pd.seq=0}
 // Called once per analyzed frame with the frame's source (video element or decoded frame) before it's released.
+// When you mark your shirt, the person check looks at that same picture: if it sees a person where you tapped, it can
+// see you in this video, so it's in charge from the first frame of the analysis (even if the video starts with the
+// camera pointed somewhere else, and the shirt tracker would otherwise latch onto the scenery until it found you).
+var pdMark=null;
+function pdProbe(){pdMark=null;if(!person||!person.home0)return;var L=app==='live';
+ pdMark={state:'wait',x:person.home0.cx,y:person.home0.cy,hh:person.h,ok:false,h:0,at:L?-1:video.currentTime};
+ if(pd.state==='ready'&&pdOn())pdProbeRun()}
+function pdProbeRun(){var M=pdMark,L=app==='live';if(!M||M.q)return;
+ if(L?!stillOn:Math.abs(video.currentTime-M.at)>0.05)return;   // not on the marked picture any more
+ var k=640/Math.max(SW,SH),PW=Math.round(SW*k),PH=Math.round(SH*k),T=Math.min(PW,PH);
+ if(!pd.C){pd.C=document.createElement('canvas');pd.X=pd.C.getContext('2d')}
+ if(pd.C.width!==PW||pd.C.height!==PH){pd.C.width=PW;pd.C.height=PH}
+ pd.X.drawImage(L?stillC:video,0,0,PW,PH);M.k=k;
+ var sh=M.hh*k,S=Math.round(Math.max(96,Math.min(T,4.5*sh)));
+ M.q=[[M.x*k-S/2,M.y*k+sh-S/2,S],[0,0,T],PW>=PH?[PW-T,0,T]:[0,PH-T,T]].map(function(r){return[Math.round(Math.max(0,Math.min(PW-r[2],r[0]))),Math.round(Math.max(0,Math.min(PH-r[2],r[1]))),r[2]]});
+ pdProbeNext()}
+function pdProbeNext(){var M=pdMark;if(!M||!M.q)return;
+ if(!M.q.length||M.ok){M.state='done';return}
+ if(pd.busy||pd.state!=='ready'){setTimeout(pdProbeNext,120);return}
+ var r=M.q.shift(),J=pd.job={id:++pd.id,probe:M,x:r[0],y:r[1],S:r[2],k:M.k};pd.busy=true;pd.last=performance.now();
+ createImageBitmap(pd.C,r[0],r[1],r[2],r[2],{resizeWidth:320,resizeHeight:320}).then(function(b){if(pd.job!==J){b.close();return}pd.w.postMessage({id:J.id,img:b},[b])},function(){pd.busy=false;pd.job=null;pdProbeNext()})}
+function pdMarkApply(P){if(!pdMark||!pdMark.ok)return;P.pdTrust=true;if(pdMark.h&&!P.ph0)P.ph0=pdMark.h}
 function pdGrab(src,rot,t){
  var now=performance.now();
  if(pd.busy&&pd.job&&now-pd.last>3000){pd.busy=false;pd.job=null}   // a check that never came back: don't wait on it forever
@@ -1022,7 +1051,7 @@ function trackBody(d,t){
   // (a same-colored thing elsewhere could otherwise be grabbed before it's known to be scenery).
   if(P.lost){bodyFrame(d,0,0,SW-1,SH-1);var h0=scoreAt(P,P.home.cx,P.home.cy,1);
    if(h0&&h0.mi>=0.5*P.m0&&h0.mo<=0.45*h0.mi&&h0.full<=1){P.lost=false;P.seenT=t;setBodyBox(P);scnForget(P.box,app==='live'?performance.now()/1000:t);P.preage=true}}
-  P.moveT=t;P.pdTrust=false;P.pdSeen=-1e9;P.pdDropT=-1e9}
+  P.moveT=t;P.pdTrust=false;P.pdSeen=P.lost?-1e9:t;P.pdDropT=-1e9;pdMarkApply(P)}
  // Analysis started before the frame you marked: when it gets there, you are exactly where you marked, whatever the
  // tracker thought until then. Snap back, and learn everything else as scenery from here.
  if(P.markT>0&&!P.anchored&&P.started&&t>=P.markT-0.02&&t-P.markT<0.5&&app!=='live'){P.anchored=true;
@@ -1409,9 +1438,24 @@ function robustFit(ms){
  if(!best)return null;
  var T2=fitSim(best);best=inl(T2,ms,tol*1.5);if(best.length<2)return null;T2=fitSim(best);
  return sane(T2)?{T:T2,inl:best}:null}
+// Wide search from a starting guess B: the dozen spots nearest the hoop each look within +-W, the shift most of them
+// agree on wins, then every spot looks precisely there. A result only counts when enough spots agree (a floor or wall
+// filling the picture can match one or two spots by chance, and following that would lose the hoop for good).
+function wideFit(g,B,W){
+ var list=rimT.list,cand=[],near=list.slice().sort(function(p,q){return q.w-p.w}).slice(0,12),i,an,p,f;
+ for(i=0;i<near.length;i++){an=near[i];p=apT(B,an.x,an.y);f=findPatch(g,an,p.x,p.y,W,3,B.a,B.b);if(f.sc>0.6)cand.push({dx:f.x-p.x,dy:f.y-p.y,w:an.w})}
+ var bd=null,bw=0;cand.forEach(function(c){var w=0;cand.forEach(function(e){if(Math.hypot(c.dx-e.dx,c.dy-e.dy)<=4)w+=e.w});if(w>bw){bw=w;bd=c}});
+ if(!bd)return null;var ms=[];
+ for(i=0;i<list.length;i++){an=list[i];p=apT(B,an.x,an.y);f=findPatch(g,an,p.x+bd.dx,p.y+bd.dy,4,1,B.a,B.b);if(f.sc>0.65)ms.push({x0:an.x,y0:an.y,x:f.x,y:f.y,w:an.w,sc:f.sc})}
+ var r=ms.length>=3?robustFit(ms):null;if(!r)return null;
+ var n=r.inl.length,hoopIn=r.inl.some(function(m){return m.w>=3});
+ return n>=Math.max(4,Math.ceil(0.25*list.length))||hoopIn&&n>=Math.max(4,Math.ceil(0.15*list.length))?r:null}
 // Called once per frame with the current frame already in the analysis canvas. now is in seconds.
 function hoopCheck(now,force){
  if(!rimT||!rim)return;
+ if(running&&app!=='live'&&rimMark&&rimMark.t!=null&&!hoop.snapped&&now>=rimMark.t-0.02&&now-rimMark.t<0.5){hoop.snapped=true;
+  var off=Math.hypot((rim.cx-rimMark.cx)*SW,(rim.y-rimMark.y)*SH)>0.5||Math.abs(rim.hw/rimMark.hw-1)>0.01;
+  rim.cx=rimMark.cx;rim.y=rimMark.y;rim.hw=rimMark.hw;rimT.T={a:1,b:0,tx:0,ty:0};hoop.ok=true;hoop.low=0;if(off)rimHist.push({t:frameT,cx:rim.cx,y:rim.y,hw:rim.hw});return}
  if(running&&pend)return;   // a shot is being called: don't move anything under it
  if(!force&&++hoop.n%5)return;
  var g=grayNow(),T=rimT.T,s=Math.hypot(T.a,T.b),list=rimT.list,ms=[],i,an,p,f;
@@ -1420,20 +1464,18 @@ function hoopCheck(now,force){
  var frac=ms.length/list.length;hoop.base=Math.max(frac,hoop.base*0.98);
  hoop.low=frac<Math.max(0.3,0.6*hoop.base)?hoop.low+1:0;
  var full=force||hoop.low>=2||(frac<0.5&&now-hoop.lastFull>=10),res=null;
- if(!full){res=ms.length>=3?robustFit(ms):null}
+ if(!full){res=ms.length>=3?robustFit(ms):null;if(res&&res.inl.length<Math.max(5,Math.ceil(0.2*list.length)))res=null}
  else{
   hoop.lastFull=now;
   // 2) wide search for every spot, then the shift most of them agree on, then a precise search there
   // (only the dozen spots nearest the hoop do the wide search; all of them then do the precise one)
-  var W=Math.round(0.25*GW),cand=[],near=list.slice().sort(function(p,q){return q.w-p.w}).slice(0,12);
-  for(i=0;i<near.length;i++){an=near[i];p=apT(T,an.x,an.y);f=findPatch(g,an,p.x,p.y,W,3,T.a,T.b);if(f.sc>0.6)cand.push({dx:f.x-p.x,dy:f.y-p.y,w:an.w})}
-  var bd=null,bw=0;cand.forEach(function(c){var w=0;cand.forEach(function(e){if(Math.hypot(c.dx-e.dx,c.dy-e.dy)<=4)w+=e.w});if(w>bw){bw=w;bd=c}});
-  ms=[];
-  if(bd)for(i=0;i<list.length;i++){an=list[i];p=apT(T,an.x,an.y);f=findPatch(g,an,p.x+bd.dx,p.y+bd.dy,4,1,T.a,T.b);if(f.sc>0.65)ms.push({x0:an.x,y0:an.y,x:f.x,y:f.y,w:an.w,sc:f.sc})}
-  res=ms.length>=2?robustFit(ms):null;
-  var need=Math.max(2,Math.ceil(0.25*list.length));
-  if(res&&res.inl.length<need&&!res.inl.some(function(m){return m.w>=3}))res=null;
-  hoop.ok=!!res;if(!res)return}   // can't tell where the hoop went: keep the old spot, show a warning
+  var I={a:1,b:0,tx:0,ty:0},bases=[T],lostFor=hoop.ok?0:now-hoop.lostT;
+  if(Math.abs(T.tx)+Math.abs(T.ty)>1||Math.abs(T.a-1)>0.01||Math.abs(T.b)>0.01)bases.push(I);   // where you marked it
+  var Wd=lostFor>2&&now-(hoop.wholeT||-9)>=1?(hoop.wholeT=now,Math.round(0.5*GW)):Math.round(0.25*GW);   // lost a while: whole picture
+  res=null;var rw=0;
+  bases.forEach(function(B){var r=wideFit(g,B,Wd);if(!r)return;var w=0;r.inl.forEach(function(m){w+=m.w});if(w>rw){rw=w;res=r}});
+  if(!res){if(hoop.ok)hoop.lostT=now;hoop.ok=false;return}
+  T=rimT.T;s=Math.hypot(T.a,T.b)}   // can't tell where the hoop went: keep the old spot, show a warning
  if(!res)return;
  hoop.ok=true;
  var Tn=res.T,r0=rimT.rim0,c0=apT(T,r0.cx*GW,r0.y*GH),c1=apT(Tn,r0.cx*GW,r0.y*GH),s1=Math.hypot(Tn.a,Tn.b);
